@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+  <flow name="create-erp-sales-order" doc:description="FR-15-FR-24 FR-28-FR-31 ERR-07-ERR-10 ERR-15">
+    <set-variable variableName="erpCallStarted"
+                  value="#[true]"
+                  doc:name="Record ERP invocation start"/>
+    <logger level="INFO"
+            category="com.enterprise.salesforceopportunityerp"
+            doc:name="Log ERP order request start"
+            message="#[write({
+              eventName: 'erp-order-request-started',
+              correlationId: vars.correlationId,
+              applicationName: 'salesforce-opportunity-erp-api',
+              environment: p('mule.env') default 'local',
+              flowName: 'create-erp-sales-order',
+              source: 'erp',
+              opportunityId: vars.opportunityId,
+              stage: vars.processingStage,
+              outcome: 'STARTED'
+            }, 'application/json')]"/>
+    <set-payload value="#[vars.erpOrderRequest]"
+                 mimeType="application/json"
+                 doc:name="Prepare the validated ERP order payload"/>
+    <http:request config-ref="erp-request-config"
+                  method="POST"
+                  url="${erp.baseUrl}/api/v1/orders"
+                  responseTimeout="${erp.timeoutMillis}"
+                  doc:name="Create ERP sales order">
+      <http:body><![CDATA[#[payload]]]></http:body>
+      <http:headers><![CDATA[#[{
+        "Content-Type": "application/json",
+        "X-Correlation-ID": vars.correlationId,
+        "Idempotency-Key": vars.opportunityId
+      }]]]></http:headers>
+      <http:response-validator>
+        <http:success-status-code-validator values="200..599"/>
+      </http:response-validator>
+    </http:request>
+    <set-variable variableName="erpHttpStatus"
+                  value="#[attributes.statusCode]"
+                  doc:name="Capture the ERP response status"/>
+    <set-variable variableName="erpResponse"
+                  value="#[payload]"
+                  doc:name="Capture the ERP response body"/>
+    <choice doc:name="Map ERP outcomes and validate success response">
+      <when expression="#[vars.erpHttpStatus == 201]">
+        <choice doc:name="Require a complete matching ERP success response">
+          <when expression="#[
+            vars.erpResponse == null or
+            not (vars.erpResponse.orderNumber is String) or
+            isEmpty(vars.erpResponse.orderNumber default '') or
+            not (vars.erpResponse.clientReference is String) or
+            vars.erpResponse.clientReference != vars.opportunityId or
+            not (vars.erpResponse.status is String) or
+            vars.erpResponse.status != 'CREATED' or
+            not (vars.erpResponse.createdAt is String) or
+            not (vars.erpResponse.createdAt matches /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}.*(Z|[+-]\d{2}:\d{2})$/)
+          ]">
+            <raise-error type="APP:ERP_INVALID_RESPONSE"
+                         description="The ERP returned an invalid success response."/>
+          </when>
+        </choice>
+        <logger level="INFO"
+                category="com.enterprise.salesforceopportunityerp"
+                doc:name="Log ERP order creation success"
+                message="#[write({
+                  eventName: 'erp-order-created',
+                  correlationId: vars.correlationId,
+                  applicationName: 'salesforce-opportunity-erp-api',
+                  environment: p('mule.env') default 'local',
+                  flowName: 'create-erp-sales-order',
+                  source: 'erp',
+                  opportunityId: vars.opportunityId,
+                  erpOrderNumber: vars.erpResponse.orderNumber,
+                  status: vars.erpHttpStatus,
+                  stage: vars.processingStage,
+                  outcome: 'CREATED'
+                }, 'application/json')]"/>
+      </when>
+      <when expression="#[vars.erpHttpStatus == 400]">
+        <raise-error type="APP:ERP_VALIDATION"
+                     description="The ERP rejected the order data."/>
+      </when>
+      <when expression="#[vars.erpHttpStatus == 409]">
+        <raise-error type="APP:ERP_DUPLICATE"
+                     description="The ERP reports a duplicate order."/>
+      </when>
+      <when expression="#[vars.erpHttpStatus == 504]">
+        <raise-error type="APP:ERP_TIMEOUT"
+                     description="The ERP timed out while processing the order."/>
+      </when>
+      <when expression="#[vars.erpHttpStatus >= 500 and vars.erpHttpStatus &lt;= 599]">
+        <raise-error type="APP:ERP_UNAVAILABLE"
+                     description="The ERP service failed while processing the order."/>
+      </when>
+      <otherwise>
+        <raise-error type="APP:ERP_INVALID_RESPONSE"
+                     description="The ERP returned an unexpected response status."/>
+      </otherwise>
+    </choice>
+  </flow>
+</mule>

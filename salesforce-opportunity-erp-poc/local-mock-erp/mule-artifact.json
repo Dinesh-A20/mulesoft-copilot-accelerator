@@ -1,0 +1,14 @@
+{
+  "minMuleVersion": "4.9.4",
+  "javaSpecificationVersions": ["17"],
+  "secureProperties": [],
+  "configs": [
+    "main/main-flow.xml",
+    "implementation/mock-erp-create-order-flow.xml",
+    "implementation/common-error-response-subflows.xml",
+    "implementation/common-error-handlers.xml",
+    "config/global-config.xml",
+    "config/http-config.xml",
+    "config/object-store-config.xml"
+  ]
+}

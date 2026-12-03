@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+  <error-handler name="salesforce-api-error-handler" doc:description="ERR-01-ERR-15 NFR-06">
+    <on-error-continue type="ANY" logException="false" enableNotifications="false">
+      <flow-ref name="set-api-error-response"
+                doc:name="Create the safe API error response"/>
+      <flow-ref name="log-opportunity-order-failure"
+                doc:name="Log the normalized Opportunity order failure"/>
+    </on-error-continue>
+  </error-handler>
+</mule>

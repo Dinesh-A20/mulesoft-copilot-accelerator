@@ -2,16 +2,16 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Draft |
-| Version | 1.1 |
-| Approved by | Kamal Kishore (designated approver); pending approval of this context |
-| Approved on | Pending |
+| Status | Approved |
+| Version | 1.3 |
+| Approved by | Kamal Kishore |
+| Approved on | 2026-12-02 |
 | Project lead | Kamal Kishore |
 | Project sponsor | Purusottam Kaushik |
 | Requirements baseline | Agentic MuleSoft POC v1.0, 2026-11-28 |
 | Project root | `salesforce-opportunity-erp-poc/` |
 
-This document is the proposed source of truth for the POC. It must be explicitly approved before Mule application, mock ERP, API contract, configuration, test, or deployment artifacts are created or changed. Values below reflect confirmed answers where available; unverified items are called out as open.
+This approved document is the source of truth for the POC. Implementations and tests must align to it; a behavior change requires delta discovery and re-approval before affected artifacts change. Values below reflect confirmed answers where available; unverified items remain open and are called out as gates.
 
 ## 1. Business Context
 
@@ -43,11 +43,11 @@ The demo uses one synthetic Closed Won Opportunity with an Account and three Opp
 | `POST /api/v1/sales-orders/from-opportunity` | JSON body containing `opportunityId`; optional `X-Correlation-ID` header. | HTTP 201 with timestamp, correlation ID, Opportunity ID, ERP order number, and `Created` status. Return the correlation ID in both header and body. | Invalid request 400; oversized request 413; unknown/inaccessible Opportunity 404; business validation or ERP validation 422; already synchronized or ERP duplicate 409; downstream failure 502; ERP timeout/connection failure 504; invalid client credentials 401. |
 | `POST /api/v1/orders` on the local mock ERP | `SalesOrderRequest` from the POC OpenAPI contract; correlation and idempotency headers. | HTTP 201 with deterministic order number, client reference, status, and creation time. | Mock supports controlled success, validation error, duplicate, server error, and timeout scenarios. |
 
-- The Mule API binds to `127.0.0.1` and uses HTTPS with local self-signed development certificates. API Manager policies are not used; the Mule application validates Client_ID and Client_Secret.
+- The Mule API binds to `127.0.0.1` and uses HTTPS with local self-signed development certificates. API Manager policies are not used; the Mule application validates `client_id` and `client_secret`.
 - The mock ERP uses HTTPS on loopback at the configured base URL, with local port `8091` as the current default. Its OpenAPI server URL must be aligned with HTTPS after this context is approved.
 - The inbound API contract is proposed to use RAML 1.0/APIKit as a repository default. Contract validation checks the request shape; business validation of Salesforce data occurs after retrieval and before the ERP call.
 - Request bodies are limited to 64 KiB. An oversized request returns HTTP 413 before any Salesforce or ERP call.
-- Missing or invalid Client_ID/Client_Secret returns HTTP 401 with a safe, stable response before any downstream call. The exact error code/body remains open in section 11.
+- Missing or invalid Client_ID/Client_Secret in the `client_id` and `client_secret` headers returns HTTP 401 with error code `INVALID_CLIENT_CREDENTIALS` and a safe response without credential details before any downstream call.
 
 ### Functional Requirements
 
@@ -71,12 +71,12 @@ Original FR and AC identifiers are retained where practical. The following addit
 - **FR-016:** Set ERP `clientReference` to the Opportunity ID.
 - **FR-017:** Set ERP `orderDate` to the Salesforce Opportunity `CloseDate`.
 - **FR-018:** Source ERP customer name and billing address from the related Account.
-- **FR-019:** Map ProductCode to SKU, product name to description, and include line number, quantity, unit price, and calculated line amount.
+- **FR-019:** Map ProductCode to SKU, product name to description, and include line number, quantity, unit price, and calculated line amount. Assign `lineNumber` as the 1-based position after sorting by SortOrder ascending and OpportunityLineItem.Id ascending.
 - **FR-020:** Compare the calculated ERP line total with Opportunity Amount; a difference greater than USD 0.01 returns HTTP 422 without an ERP call.
-- **FR-021:** Call `POST /api/v1/orders` at the ERP base URL supplied by externalized configuration. The confirmed local default is HTTPS on loopback; the proposal questionnaire is tracked for documentation alignment under OQ-011.
+- **FR-021:** Call `POST /api/v1/orders` at the ERP base URL supplied by externalized configuration. The local default is HTTPS on loopback; the project-local OpenAPI contract must reflect this transport.
 - **FR-022:** Send `X-Correlation-ID` and `Idempotency-Key`; the latter equals the Opportunity ID.
 - **FR-023:** Do not automatically retry ERP order creation.
-- **FR-024:** On ERP HTTP 201, require `orderNumber`, `clientReference`, `status`, and `createdAt` in the response; verify `clientReference` matches the Opportunity ID.
+- **FR-024:** On ERP HTTP 201, require `orderNumber`, `clientReference`, `status`, and `createdAt` in the response; verify `clientReference` matches the Opportunity ID. If the response is malformed, missing required fields, or otherwise invalid, return HTTP 502 `ERP_INVALID_RESPONSE` and do not write success fields to Salesforce.
 - **FR-025:** After a valid ERP response, update `ERP_Order_Number__c`, `ERP_Order_Status__c` to `Created`, and `ERP_Last_Sync_At__c` to the current UTC time. Do not report `Created` if this writeback fails.
 - **FR-026:** Return HTTP 201 using the agreed success response shape.
 - **FR-027:** Never expose credentials, access tokens, raw connector exceptions, or stack traces to API callers.
@@ -84,7 +84,7 @@ Original FR and AC identifiers are retained where practical. The following addit
 - **FR-029:** Map ERP HTTP 409 to API HTTP 409 with `ERP_DUPLICATE_ORDER`.
 - **FR-030:** Map ERP HTTP 500–599 to API HTTP 502 with `ERP_UNAVAILABLE`.
 - **FR-031:** Map ERP timeout or connection failure to API HTTP 504 with `ERP_TIMEOUT`.
-- **FR-032:** Map Salesforce connectivity/query failures to HTTP 502 with a stable application error code; exact code is open.
+- **FR-032:** Map Salesforce connectivity, authentication, query, and update failures to HTTP 502 `SALESFORCE_UNAVAILABLE`. When ERP has created an order but the Salesforce success writeback fails, return HTTP 502 `RECONCILIATION_REQUIRED` as specified by ERR-12.
 - **FR-033:** After a post-validation failure, never leave the Opportunity marked `Created`. If an approved implementation sets `Processing`, attempt to set `Failed` without masking the original error.
 - **FR-034:** Use the agreed error response model, including the ERP `ErrorResponse` shape where applicable.
 - **FR-035:** Implement the mock ERP API defined by the POC OpenAPI contract.
@@ -92,10 +92,10 @@ Original FR and AC identifiers are retained where practical. The following addit
 - **FR-037:** Apply the confirmed idempotency behavior: same key and same request returns the original result; same key with changed request returns 409; simultaneous duplicates are atomic; mock state resets on restart.
 - **FR-038:** Support controlled mock success, validation-error, duplicate, server-error, and timeout scenarios without code edits between scenarios.
 - **FR-039:** Reject request bodies larger than 64 KiB with HTTP 413 before calling Salesforce or ERP.
-- **FR-040:** Validate Client_ID and Client_Secret in the local Mule application; return HTTP 401 with a safe, stable response for missing or invalid credentials before downstream calls. Exact response code/body is open.
+- **FR-040:** Validate Client_ID and Client_Secret from the `client_id` and `client_secret` request headers in the local Mule application; return HTTP 401 with error code `INVALID_CLIENT_CREDENTIALS` and a safe response without credential details before downstream calls.
 - **FR-041:** Bind the Mule API and mock ERP to local HTTPS using self-signed development certificates, with certificate validation enabled; do not expose listeners publicly. Align the proposal questionnaire with this confirmed decision under OQ-011.
 - **FR-042:** Sort ERP line items by Salesforce SortOrder ascending, then OpportunityLineItem.Id ascending.
-- **FR-043:** Require a complete billing address and USD currency; calculate with decimal arithmetic and round line amounts to two decimal places.
+- **FR-043:** Require a complete billing address and USD currency; use decimal arithmetic and apply HALF_UP rounding to two decimal places to monetary values before ERP payload generation and total-validation comparisons.
 - **FR-044:** Correct the OpenAPI 3.0.3 quantity schema to use `minimum: 0` and `exclusiveMinimum: true`.
 
 ## 4. Data and Mapping
@@ -106,7 +106,7 @@ Original FR and AC identifiers are retained where practical. The following addit
 | DR-02 | Opportunity `Id` | ERP `clientReference` and `Idempotency-Key` | Yes | Both equal the Salesforce Opportunity ID. |
 | DR-03 | Opportunity `CloseDate` | ERP `orderDate` | Yes | Use the Salesforce CloseDate. |
 | DR-04 | Account `Id`, `Name`, `BillingStreet`, `BillingCity`, `BillingState`, `BillingPostalCode`, and `BillingCountry` | ERP `customer.sourceCustomerId`, `name`, and `billingAddress.street`, `city`, `state`, `postalCode`, `country` | Yes | Account must exist; name and every listed billing field must be complete. Missing data returns HTTP 422 before ERP invocation. |
-| DR-05 | Product2 `ProductCode`, `Name`; OpportunityLineItem `Quantity`, `UnitPrice`, `SortOrder`, `Id` | ERP item `lineNumber`, `sku`, `description`, `quantity`, `unitPrice`, `lineAmount` | Yes | ProductCode must be nonblank; quantity must be greater than zero; unit price must be nonnegative. Calculate `lineAmount` as quantity × unit price using decimal arithmetic and round to two decimal places. The exact rounding mode and `lineNumber` derivation remain open. |
+| DR-05 | Product2 `ProductCode`, `Name`; OpportunityLineItem `Quantity`, `UnitPrice`, `SortOrder`, `Id` | ERP item `lineNumber`, `sku`, `description`, `quantity`, `unitPrice`, `lineAmount` | Yes | ProductCode must be nonblank; quantity must be greater than zero; unit price must be nonnegative. Calculate `lineAmount` as quantity × unit price using decimal arithmetic. Apply HALF_UP rounding to two decimal places before ERP payload generation and total-validation comparisons. Assign lineNumber as the 1-based position after sorting by SortOrder ascending and OpportunityLineItem.Id ascending. |
 | DR-06 | OpportunityLineItem `SortOrder`, then `Id` | ERP item array order | Yes | Sort ascending by SortOrder, then ascending by OpportunityLineItem.Id. |
 | DR-07 | Opportunity `Amount` and `CurrencyIsoCode` when Salesforce multicurrency is enabled | ERP order currency and total / validation | Yes | USD only. If `CurrencyIsoCode` is available, reject non-USD; otherwise verify the POC org currency is USD. Reject a total difference greater than USD 0.01 with HTTP 422 before ERP invocation. |
 | DR-08 | ERP response `orderNumber`, `clientReference`, `status`, `createdAt` | Opportunity `ERP_Order_Number__c`, `ERP_Order_Status__c`, `ERP_Last_Sync_At__c` | Yes on success | Validate all required response fields and matching `clientReference`. `ERP_Order_Number__c` is Text(50), unique recommended; `ERP_Order_Status__c` is a Picklist with `Processing`, `Created`, `Failed`; `ERP_Last_Sync_At__c` is Date/Time. On successful Salesforce update, set order number, `Created`, and current UTC time. |
@@ -125,7 +125,7 @@ For the demo, use three line items. The existing two-item ERP request remains a 
 
 - **ERR-01** Missing, blank, or structurally invalid `opportunityId` → HTTP 400; do not call Salesforce or ERP when rejected at request validation.
 - **ERR-02** Request larger than 64 KiB → HTTP 413; do not call Salesforce or ERP.
-- **ERR-03** Missing or invalid Client_ID/Client_Secret → HTTP 401 with a safe, stable response; do not call Salesforce or ERP. Exact error code/body is an open item.
+- **ERR-03** Missing or invalid `client_id`/`client_secret` request headers → HTTP 401 with error code `INVALID_CLIENT_CREDENTIALS` and a safe response without credential details; do not call Salesforce or ERP.
 - **ERR-04** Opportunity not found or inaccessible → HTTP 404; do not call ERP.
 - **ERR-05** Opportunity is not Closed Won; Account/address is missing; no line items exist; a line is invalid; currency is not USD; or total differs by more than USD 0.01 → HTTP 422 with actionable details; do not call ERP.
 - **ERR-06** `ERP_Order_Number__c` is already populated → HTTP 409; do not call ERP.
@@ -133,10 +133,11 @@ For the demo, use three line items. The existing two-item ERP request remains a 
 - **ERR-08** ERP HTTP 409 → HTTP 409 with error code `ERP_DUPLICATE_ORDER`.
 - **ERR-09** ERP HTTP 500–599 → HTTP 502 with error code `ERP_UNAVAILABLE`.
 - **ERR-10** ERP timeout or connection failure → HTTP 504 with error code `ERP_TIMEOUT`.
-- **ERR-11** Salesforce connectivity/query failure → HTTP 502 with a stable application error code. The exact code remains open in section 11.
+- **ERR-11** Salesforce connectivity, authentication, query, or update failure before ERP creates an order → HTTP 502 with error code `SALESFORCE_UNAVAILABLE` and the standard safe error response.
 - **ERR-12** ERP succeeds but Salesforce writeback fails → HTTP 502 with error code `RECONCILIATION_REQUIRED` and timestamp, correlationId, errorCode, safe message, details, and opportunityId. Do not mark the Opportunity `Created`. Log the error in the local structured Mule application logs, including the correlation ID and known ERP order number safely. The POC lead, Kamal Kishore, or an operator designated by him checks ERP before any rerun. Do not automatically retry the ERP POST.
 - **ERR-13** Do not expose credentials, access tokens, raw connector exceptions, or stack traces to API callers. Preserve the original failure if a best-effort status update also fails.
 - **ERR-14** Set `ERP_Order_Status__c` to `Created` only after the ERP response is validated and the Salesforce writeback succeeds. Do not set `Processing` unless an approved implementation can reliably reset it to `Failed`.
+- **ERR-15** ERP HTTP 201 with malformed content, missing required fields, or an invalid/mismatched `clientReference` → HTTP 502 with error code `ERP_INVALID_RESPONSE`; do not write any Salesforce success fields.
 
 **Mock ERP idempotency**
 
@@ -164,12 +165,12 @@ For the demo, use three line items. The existing two-item ERP request remains a 
 
 ## 7. Security
 
-- **SEC-01 Consumer access:** Bind the Mule API only to `127.0.0.1`, use HTTPS, and validate Client_ID and Client_Secret in the Mule application. Do not use API Manager policy for this POC.
+- **SEC-01 Consumer access:** Bind the Mule API only to `127.0.0.1`, use HTTPS, and validate `client_id` and `client_secret` in the Mule application. Do not use API Manager policy for this POC.
 - **SEC-02 Salesforce access:** Use JWT Bearer authentication with a dedicated, least-privilege Salesforce integration user. Grant the required access through Permission Sets. Verify JWT app setup, API access, required custom Opportunity fields, and synthetic records before a live run.
-- **SEC-03 Secret storage:** Use an external local secure properties file outside Git. Keep the private key outside Git and protect its password. Never record secret values in this context.
+- **SEC-03 Secret storage:** Use an external local secure properties file outside Git, with the decryption key supplied outside Git. Keep the Salesforce private key outside Git and protect its password. Never record secret values in this context.
 - **SEC-04 Candidate Salesforce property names:** `salesforce.jwt.consumer-key`, `salesforce.jwt.principal`, `salesforce.jwt.keystore-path`, and `salesforce.secure.jwt-keystore-password`; verify names against the selected connector configuration.
-- **SEC-05 Client credential storage:** Store Client_ID/Client_Secret using secure configuration outside Git. Exact property names and secure-property implementation remain open.
-- **SEC-06 TLS:** Use local self-signed development certificates for the Mule API and mock ERP; use TLS 1.2 or higher and validate certificates. Keep private keys and password material outside Git.
+- **SEC-05 Client credential storage:** Store Client_ID/Client_Secret using secure configuration outside Git. Accept caller credentials in `client_id` and `client_secret` headers; never log them.
+- **SEC-06 TLS:** Use local self-signed development certificates for the Mule API and mock ERP; use TLS 1.2 or higher and validate certificates. Keep certificates/private keys and password material outside Git; configure the local trust relationship without disabling validation.
 - **SEC-07 Input protection:** Enforce the 64 KiB request limit and validate content type and request structure.
 - **SEC-08 Logging:** Redact credentials, tokens, keys, Client_IDs/Client_Secrets, raw payloads, and sensitive values.
 - **SEC-09 Evidence:** Use sanitized evidence only. No secret scan or build/test result may be claimed without execution evidence.
@@ -179,7 +180,7 @@ For the demo, use three line items. The existing two-item ERP request remains a 
 - **DEP-01 Target:** Run both Mule applications locally; connect to the approved Salesforce Developer org as the external source.
 - **DEP-02 Environments:** Local POC only. CloudHub, Runtime Fabric, production deployment, and environment promotion are out of scope.
 - **DEP-03 Endpoint exposure:** The Mule API listens on loopback only over HTTPS. The local mock ERP is also accessed over HTTPS.
-- **DEP-04 Toolchain gate:** Mule 4.9 LTS and Java 17 are the selected POC targets. The exact Mule 4.9.x patch, Salesforce Connector, MUnit, Maven, Mule Maven Plugin, and other compatible module versions and entitlements must be verified by the platform owner. Mule 4.9.4 and Mule Maven Plugin 4.6.2 are repository-template candidates, not approvals.
+- **DEP-04 Toolchain gate:** Mule 4.9.4 and Java 17 are the selected POC targets. Verify compatible Salesforce Connector, MUnit, Maven, Mule Maven Plugin, and other module versions and existing entitlements with the platform owner before build/test claims. Mule Maven Plugin 4.6.2 is a repository-template candidate, not an approval.
 - **DEP-05 Anypoint Exchange:** Exchange can store/version assets but does not run the applications. Optional private publication of approved API contracts may be considered; publishing application packages is not selected for this POC.
 
 ## 9. Constraints, Dependencies, and Out of Scope
@@ -187,18 +188,20 @@ For the demo, use three line items. The existing two-item ERP request remains a 
 - **CON-01** Keep the POC in a separate repository-root folder named `salesforce-opportunity-erp-poc`; do not modify existing Salesforce applications.
 - **CON-02** The repository is approved for POC materials. The new project is intended to be tracked in this repository.
 - **CON-03 (source CON-003)** Use synthetic data only; never commit secrets, private keys, tokens, or passwords.
-- **CON-04 (source CON-001)** Verify existing MuleSoft and Salesforce entitlements before implementation. Do not claim zero incremental cost until verified.
+- **CON-04 (source CON-001)** Verify existing MuleSoft and Salesforce entitlements before build, test, or live execution. Source generation may proceed; do not claim zero incremental cost until verified.
 - **CON-05 (source CON-004)** Do not automatically retry ERP order creation.
 - **CON-06** Keep API Manager policies out of scope; implement local Client_ID/Client_Secret validation in the Mule application.
 - **CON-07 (source CON-002)** The mock ERP runs locally and must not require a paid external service.
 - **CON-08 (source CON-005)** Keep requirements and generated artifacts suitable for leadership/customer demonstration; state POC boundaries and human oversight.
+- **CON-09** This POC uses one Mule integration API application plus one local Mule mock ERP application as an explicit exception to API-led Experience/Process/System API decomposition. Do not split API layers unless the context is updated and approved.
 - **Out of scope:** Production deployment/support, CloudHub, Runtime Fabric, production promotion, production availability or scale certification, load testing, production monitoring, Salesforce event/polling triggers, paid ERP or external mock services, and quantitative productivity claims without a measured baseline.
 
 ## 10. Accelerator Defaults Applied
 
-- Use repository API conventions: RAML 1.0 and APIKit for the Mule inbound API, subject to approval of this Draft.
+- Use repository API conventions: RAML 1.0 and APIKit for the Mule inbound API.
 - Use the repository's modular Mule layout: `main/`, `implementation/`, and `config/`; one entry/routing main flow, business flows in dedicated XML files, reusable common subflows, and `flow-ref` delegation.
 - Use repository naming, structured logging, correlation IDs, externalized configuration, and MUnit conventions.
+- Use Mule 4.9.4, Java 17, and Mule Maven Plugin 4.6.2 from the repository Mule project template. Salesforce Connector/MUnit and related module versions must be selected for compatibility and verified by the platform owner before build/test.
 - Use deterministic synthetic fixtures and mock external systems in MUnit; tests must not call a live Salesforce org or ERP.
 - Keep each runtime artifact requirement-traceable. Include no unapproved production deployment configuration.
 
@@ -206,22 +209,23 @@ For the demo, use three line items. The existing two-item ERP request remains a 
 
 | ID | Open decision / verification | Owner | Blocking? | Current disposition |
 | --- | --- | --- | --- | --- |
-| OQ-001 | Verify compatible exact Mule 4.9.x patch, Salesforce Connector, MUnit, Maven, Mule Maven Plugin, Java distribution, and existing entitlements. | Platform owner | Yes, for implementation/build | Mule 4.9 LTS and Java 17 are selected; exact versions remain unverified. Template candidates are not approvals. |
+| OQ-001 | Verify Salesforce Connector, MUnit, Maven, and other compatible module versions and existing entitlements. | Platform owner | Yes, before build/test/live execution; not source generation | Use Mule 4.9.4, Java 17, and Mule Maven Plugin 4.6.2 from the repository template. Verify remaining dependency versions and entitlement before build/test/live execution; do not claim no incremental license cost before verification. |
 | OQ-002 | Verify Salesforce Developer org readiness, JWT app/certificate setup, API access, approved region, required fields, and Permission Set assignments. | Salesforce administrator / POC lead | Yes, for live Salesforce run | Use synthetic records and verify before any live run. |
-| OQ-003 | Confirm the no-new-paid-license constraint is met by current entitlements. | Platform owner / project sponsor | Yes, if current entitlement is insufficient | Do not claim zero incremental cost without evidence. |
-| OQ-004 | Confirm the secure local properties implementation, runtime decryption-key handling, and Salesforce connector property names. | Mule developer / security owner | Yes, for implementation | Candidate Salesforce names are in SEC-04. Secret values must remain outside this context and Git. |
-| OQ-005 | Confirm Client_ID/Client_Secret request transport/header names, secure property names, provisioning, and exact safe HTTP 401 error code/body. | Security owner / Mule developer | Yes, for implementation | Validate locally before downstream calls; never log credential values. |
-| OQ-006 | Finalize development certificate generation, protected keystore/truststore paths, and trust configuration for API and mock HTTPS. | Platform owner / Mule developer | Yes, for local runtime | Certificate validation stays enabled; private keys/passwords remain outside Git. |
-| OQ-007 | Select the stable application error code and safe response details for Salesforce connectivity/query failures. | POC lead / Mule developer | Yes, for implementation | HTTP 502 is fixed; code and body details are not. |
-| OQ-008 | Define the ERP `lineNumber` derivation after the agreed line sort. | Project lead / Mule developer | Yes, for implementation | `lineNumber` is required; no derivation is assumed in this Draft. |
-| OQ-009 | Select the monetary rounding mode for line amounts and total calculation. | Project lead / finance reviewer | Yes, for implementation | Two decimal places and decimal arithmetic are fixed; the rounding mode is not. |
-| OQ-010 | Define the response behavior when ERP returns HTTP 201 with a missing or mismatched required response field, including `clientReference`. | Project lead / Mule developer | Yes, for implementation | The response must be validated; the exact public status/error mapping remains open. |
-| OQ-011 | Align the pasted questionnaire v1.2 with the confirmed local client authentication, HTTPS, and mock state reset-on-restart decisions. | Project lead | No, documentation cleanup | This Draft follows direct confirmations. The pasted v1.2 answers were labeled proposals, not approvals; update that questionnaire to match the confirmed decisions. |
+| OQ-003 | Confirm the no-new-paid-license constraint is met by current entitlements. | Platform owner / project sponsor | Yes, before build/test/live execution | Source generation may proceed, but do not build, test against licensed runtimes, or claim zero incremental cost until entitlement is verified. |
+| OQ-004 | Verify Salesforce connector property names against the selected connector version. | Mule developer / security owner | Yes, before build/test | Secure local properties and an external decryption key are confirmed; candidate Salesforce property names are in SEC-04 and require compatibility verification. |
+| OQ-005 | None; caller credential transport and unauthorized response are confirmed. | Resolved | No | Use `client_id` and `client_secret` headers; return HTTP 401 `INVALID_CLIENT_CREDENTIALS` without credential details. |
+| OQ-006 | None; local HTTPS certificate handling is confirmed. | Resolved | No | Generate local self-signed development certificates and trust configuration outside Git; retain TLS certificate validation. |
+| OQ-007 | None; Salesforce connectivity/authentication/query/update error code is confirmed. | Resolved | No | HTTP 502 `SALESFORCE_UNAVAILABLE` before ERP success; after ERP success, use `RECONCILIATION_REQUIRED` under ERR-12. |
+| OQ-008 | None; line-number rule is confirmed. | Resolved | No | Assign 1-based positions after sorting by SortOrder ascending and OpportunityLineItem.Id ascending. |
+| OQ-009 | None; rounding rule is confirmed. | Resolved | No | Apply HALF_UP rounding to two decimal places before ERP payload generation and validation comparisons. |
+| OQ-010 | None; invalid ERP HTTP 201 behavior is confirmed. | Resolved | No | Return HTTP 502 `ERP_INVALID_RESPONSE`; do not update Salesforce success fields. |
+| OQ-011 | Align the pasted questionnaire v1.2 with the confirmed local client authentication, HTTPS, and mock state reset-on-restart decisions. | Project lead | No, documentation cleanup | This approved context follows direct confirmations. The pasted v1.2 answers were labeled proposals, not approvals; update that questionnaire to match the confirmed decisions. |
 | OQ-012 | Decide whether to publish versioned API contracts to Anypoint Exchange. | Project lead | No, for local execution | Optional; Exchange is not the runtime host. Application package publication is not selected. |
-| OQ-013 | Confirm the POC exception or approved layering approach for the repository's API-led architecture guidance. | Project lead / Mule architect | Yes, before design approval | Current scope is one integration API application plus one local mock application; no API-led layer split is approved yet. |
+| OQ-013 | None; the POC architecture exception is confirmed. | Resolved | No | Use one Mule integration API app plus one local Mule mock ERP app; do not split into Experience/Process/System APIs for this POC. |
 | OQ-014 | Confirm any line-item limit or concurrency requirement beyond the three-line-item sequential demo. | Project lead | No, if explicitly out of scope | No larger limit or concurrent-request capacity is promised. |
-| OQ-015 | Confirm the complete context and record explicit approval date. | Kamal Kishore | Yes, for Approved status | Status remains Draft until explicit approval. |
+| OQ-015 | None; the complete context has been explicitly approved. | Resolved | No | Approved by Kamal Kishore on 2026-12-02. |
 | OQ-016 | Synchronize the leadership/customer DOCX with the authoritative Markdown requirements baseline. | POC lead | No, before external demo | The Markdown requirements file is authoritative; verify the DOCX includes the confirmed Opportunity field assignments and decisions before presentation. |
+| OQ-017 | None; Salesforce writeback failure after ERP success uses the earlier confirmed reconciliation behavior. | Resolved | No | Return HTTP 502 `RECONCILIATION_REQUIRED`; this is the specific exception to the general `SALESFORCE_UNAVAILABLE` mapping. |
 
 ## 12. Acceptance Criteria
 
@@ -257,17 +261,19 @@ For the demo, use three line items. The existing two-item ERP request remains a 
 | AC-028 | FR-044 | The mock ERP OpenAPI schema is validated. | Quantity has `minimum: 0` and `exclusiveMinimum: true`; zero is invalid and positive quantities are valid. |
 | AC-029 | NFR-11, FR-021 | The application is started with a configured listener port, ERP base URL, ERP timeout, and secure Salesforce properties. | Runtime values are read from external configuration; no local secret value is committed to Git. |
 | AC-030 | NFR-12–NFR-13 | The implementation and project README are reviewed. | Shared transformations/error construction are not needlessly duplicated; README documents configuration, build, test, run, known limitations, and demo execution. |
+| AC-031 | FR-024, ERR-15 | ERP returns HTTP 201 with malformed content, missing required fields, or an invalid/mismatched `clientReference`. | API returns HTTP 502 `ERP_INVALID_RESPONSE`; no Salesforce success fields are written. |
+| AC-032 | FR-032, ERR-11 | Salesforce connectivity, authentication, or query fails before the ERP creates an order. | API returns HTTP 502 `SALESFORCE_UNAVAILABLE` with the standard safe error structure; no internal details are exposed. Salesforce writeback failure after ERP success is covered by AC-014 and returns `RECONCILIATION_REQUIRED`. |
 
 ## 13. Traceability Matrix
 
-No Mule implementation or tests are authorized by this Draft. Complete implementation references and test names only after context approval.
+This context is Approved. Artifact references are recorded below; build, MUnit execution, entitlement, and live-run evidence remain pending their stated gates.
 
 | Requirement | Flow / config | MUnit test | Documentation / evidence |
 | --- | --- | --- | --- |
-| BO-01–BO-06; FR-001–FR-044 | Pending approved design | Pending implementation | This context; source requirements package |
-| DR-01–DR-08; ERR-01–ERR-14 | Pending approved design | Pending implementation | This context; approved API contracts |
-| SEC-01–SEC-09; NFR-01–NFR-13 | Pending approved design | Pending implementation | This context; readiness/security evidence |
-| DEP-01–DEP-05; CON-01–CON-08 | Pending approved design | Build/run evidence pending | This context; README/runbook to be generated after approval |
+| BO-01–BO-03; FR-001–FR-026; DR-01–DR-08 | API entry/APIKit route in `salesforce-opportunity-erp-api/src/main/mule/main/main-flow.xml`; query, validation, mapping, ERP call, and Salesforce writeback modules under `salesforce-opportunity-erp-api/src/main/mule/implementation/`; connector settings under `salesforce-opportunity-erp-api/src/main/mule/config/` | `salesforce-opportunity-erp-api/src/test/munit/main-flow-test-suite.xml`: HTTPS success, mapping/rounding/order, request guard, Opportunity/address/line/currency validation, not-found/already-synchronized, and amount-tolerance tests | [README](./README.md); RAML source in `salesforce-opportunity-erp-api-contract/`; test execution pending OQ-001/OQ-003 |
+| ERR-01–ERR-15; FR-027–FR-034; SEC-01, SEC-05, SEC-07–SEC-08 | Request guards in `main/main-flow.xml`; normalization and logging in `common-error-response-subflows.xml`, `common-error-handlers.xml`, and `common-observability-subflows.xml`; reconciliation in `salesforce-opportunity-update-flow.xml` | `main-flow-test-suite.xml`: invalid client, ERP timeout/connectivity and HTTP 400/409/500 mappings, invalid ERP response, Salesforce query/writeback connectivity, reconciliation, and request/business validation | Safe responses and manual reconciliation are described in this context and [README](./README.md); authored connector-failure tests, remaining edge coverage, and execution evidence require validation |
+| FR-035–FR-038; FR-041; ERR-07–ERR-10 | Mock listener and idempotent order flow under `local-mock-erp/src/main/mule/`; transient Object Store under `local-mock-erp/src/main/mule/config/object-store-config.xml` | `local-mock-erp/src/test/munit/mock-erp-test-suite.xml`: HTTPS success, replay, changed-request conflict, simultaneous duplicates, timeout, and invalid input | OpenAPI source in `local-mock-erp-api-contract/`; state reset and controlled scenarios are described in [README](./README.md); execution pending OQ-001/OQ-003 |
+| SEC-02–SEC-04, SEC-06; NFR-01–NFR-13; DEP-01–DEP-05; CON-01–CON-09 | Externalized properties and TLS/connector configuration in both applications; `mule-artifact.json` enumerates runtime modules | HTTPS listener tests are present; secret handling, TLS material, version compatibility, and entitlements require environment/platform verification | [README](./README.md); no build, security scan, entitlement, or live Salesforce evidence is claimed until the gates are cleared |
 
 **Source references**
 
@@ -280,3 +286,6 @@ No Mule implementation or tests are authorized by this Draft. Complete implement
 | --- | --- | --- | --- | --- |
 | 1.0 | 2026-12-01 | Initial Draft assembled from the POC baseline and confirmed discovery answers. | `project-context.md`; implementation and contract changes pending approval | Pending |
 | 1.1 | 2026-12-01 | Added confirmed Mule 4.9 LTS/Java 17 targets, maintenance requirements, configurable ERP URL, response validation, Salesforce field types, currency/rounding and line-number details, status and variance acceptance boundaries, and tracked open items. Retained Draft status. | `project-context.md` only; no implementation or API contract changed | Pending |
+| 1.2 | 2026-12-02 | Recorded confirmed Mule 4.9.4, local client headers/error, external secure config and TLS material, line numbering, HALF_UP rounding, invalid ERP 201 handling, Salesforce error code, and two-app architecture exception. Flagged the Salesforce writeback error-code conflict for resolution. | `project-context.md` only; no implementation or API contract changed | Pending |
+| 1.3 | 2026-12-02 | Resolved the post-ERP Salesforce writeback response as `RECONCILIATION_REQUIRED`, recorded accepted toolchain/entitlement gates as blocking build/test/live execution (not source generation), and recorded explicit approval. | `project-context.md` only; no implementation or API contract changed | Kamal Kishore |
+| 1.3 | 2026-12-02 | Corrected the approved-status wording, clarified AC-032 so pre-ERP Salesforce failures do not conflict with AC-014, and refreshed implementation/MUnit traceability after artifact generation without changing approved behavior. | `project-context.md`; implementation and test references are listed in Section 13 | Kamal Kishore |

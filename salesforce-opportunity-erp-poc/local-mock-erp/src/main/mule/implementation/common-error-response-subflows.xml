@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+  <sub-flow name="build-mock-erp-error-response" doc:description="ERR-07-ERR-10 FR-37">
+    <set-variable variableName="httpStatus"
+                  value="#[vars.errorStatus]"
+                  doc:name="Set the mock ERP error status"/>
+    <set-payload value="#[write({
+      timestamp: now() >> 'UTC',
+      correlationId: vars.correlationId,
+      errorCode: vars.errorCode,
+      message: vars.errorMessage,
+      details: vars.errorDetails default []
+    }, 'application/json')]"
+                 mimeType="application/json"
+                 doc:name="Build the safe mock ERP error response"/>
+  </sub-flow>
+</mule>

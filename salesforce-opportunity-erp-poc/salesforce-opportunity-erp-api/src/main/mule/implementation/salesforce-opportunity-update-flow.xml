@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd">
+  <flow name="update-salesforce-opportunity-order" doc:description="FR-25 FR-32-FR-33 ERR-12 ERR-14">
+    <set-payload value="#[[
+      {
+        Id: vars.opportunityId,
+        ERP_Order_Number__c: vars.erpResponse.orderNumber,
+        ERP_Order_Status__c: 'Created',
+        ERP_Last_Sync_At__c: now() >> 'UTC'
+      }
+    ]]"
+                 doc:name="Prepare Salesforce ERP outcome fields"/>
+    <salesforce:update config-ref="salesforce-config"
+                       type="Opportunity"
+                       target="salesforceUpdateResult"
+                       targetValue="#[payload]"
+                       doc:name="Write ERP outcome to Salesforce Opportunity"/>
+    <choice doc:name="Confirm Salesforce accepted the ERP result">
+      <when expression="#[
+        isEmpty(vars.salesforceUpdateResult default []) or
+        vars.salesforceUpdateResult[0].success != true
+      ]">
+        <raise-error type="APP:RECONCILIATION_REQUIRED"
+                     description="ERP created an order, but Salesforce did not confirm the writeback."/>
+      </when>
+    </choice>
+    <logger level="INFO"
+            category="com.enterprise.salesforceopportunityerp"
+            doc:name="Log Salesforce ERP outcome writeback"
+            message="#[write({
+              eventName: 'salesforce-erp-outcome-written',
+              correlationId: vars.correlationId,
+              applicationName: 'salesforce-opportunity-erp-api',
+              environment: p('mule.env') default 'local',
+              flowName: 'update-salesforce-opportunity-order',
+              source: 'salesforce',
+              opportunityId: vars.opportunityId,
+              erpOrderNumber: vars.erpResponse.orderNumber,
+              stage: vars.processingStage,
+              outcome: 'UPDATED'
+            }, 'application/json')]"/>
+  </flow>
+</mule>

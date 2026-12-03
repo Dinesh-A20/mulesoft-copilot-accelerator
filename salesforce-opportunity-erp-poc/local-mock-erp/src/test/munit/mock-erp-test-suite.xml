@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:tls="http://www.mulesoft.org/schema/mule/tls"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/tls http://www.mulesoft.org/schema/mule/tls/current/mule-tls.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <tls:context name="munit-mock-erp-trust">
+    <tls:trust-store path="${ERP_TLS_TRUSTSTORE}"
+                     type="PKCS12"
+                     password="${ERP_TLS_TRUSTSTORE_PASSWORD}"/>
+  </tls:context>
+  <http:request-config name="munit-mock-erp-client">
+    <http:request-connection host="${mock-erp.listener.host}"
+                             port="${mock-erp.listener.port}"
+                             protocol="HTTPS"
+                             tlsContext="munit-mock-erp-trust"/>
+  </http:request-config>
+  <munit:config name="mock-erp-test-suite.xml"/>
+
+  <munit:test name="mock-erp-https-contract-success" description="AC-027: exercise the mock ERP HTTPS listener and create-order flow">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="mock-erp-orders-main"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="munit-mock-erp-client"
+                    method="POST"
+                    path="/api/v1/orders"
+                    doc:name="Submit a mock ERP order over HTTPS">
+        <http:body><![CDATA[#[write(readUrl('classpath://fixtures/mock-order-request.json', 'application/json'), 'application/json')]]]></http:body>
+        <http:headers><![CDATA[#[{
+          'Content-Type': 'application/json',
+          'X-Correlation-ID': 'munit-mock-https-success',
+          'Idempotency-Key': '006000000000003AAA'
+        }]]]></http:headers>
+        <http:response-validator>
+          <http:success-status-code-validator values="200..599"/>
+        </http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]"
+                               is="#[MunitTools::equalTo(201)]"
+                               message="The first valid request must create an ERP order."/>
+      <munit-tools:assert-that expression="#[read(payload, 'application/json').orderNumber]"
+                               is="#[MunitTools::equalTo('ERP-006000000000003AAA')]"
+                               message="The order number must be deterministic for the idempotency key."/>
+      <munit-tools:assert-that expression="#[attributes.headers.'X-Correlation-ID']"
+                               is="#[MunitTools::equalTo('munit-mock-https-success')]"
+                               message="The mock must return the correlation ID in the response header."/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="mock-erp-idempotency-replay" description="AC-023: replaying the same request returns the original response">
+    <munit:execution>
+      <set-variable variableName="orderFixture"
+                    value="#[readUrl('classpath://fixtures/mock-order-request.json', 'application/json')]"/>
+      <set-variable variableName="idempotencyKey" value="#['006000000000013AAA']"/>
+      <set-variable variableName="correlationId" value="#['munit-idempotency-replay']"/>
+      <set-variable variableName="mockScenario" value="#['success']"/>
+      <set-payload value="#[write((vars.orderFixture - 'clientReference') ++ {clientReference: vars.idempotencyKey}, 'application/json')]"
+                   mimeType="application/json"/>
+      <flow-ref name="mock-erp-create-order-process"/>
+      <set-variable variableName="firstResponse" value="#[payload]"/>
+      <set-payload value="#[write((vars.orderFixture - 'clientReference') ++ {clientReference: vars.idempotencyKey}, 'application/json')]"
+                   mimeType="application/json"/>
+      <flow-ref name="mock-erp-create-order-process"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[vars.httpStatus]"
+                               is="#[MunitTools::equalTo(201)]"
+                               message="An identical replay must return HTTP 201."/>
+      <munit-tools:assert-that expression="#[payload]"
+                               is="#[MunitTools::equalTo(vars.firstResponse)]"
+                               message="An identical replay must return the stored response."/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="mock-erp-idempotency-conflict" description="AC-024: a changed request with the same key returns HTTP 409">
+    <munit:execution>
+      <set-variable variableName="orderFixture"
+                    value="#[readUrl('classpath://fixtures/mock-order-request.json', 'application/json')]"/>
+      <set-variable variableName="idempotencyKey" value="#['006000000000014AAA']"/>
+      <set-variable variableName="correlationId" value="#['munit-idempotency-conflict']"/>
+      <set-variable variableName="mockScenario" value="#['success']"/>
+      <set-payload value="#[write((vars.orderFixture - 'clientReference') ++ {clientReference: vars.idempotencyKey}, 'application/json')]"
+                   mimeType="application/json"/>
+      <flow-ref name="mock-erp-create-order-process"/>
+      <set-payload value="#[
+        write((vars.orderFixture - 'clientReference' - 'customer') ++ {
+          clientReference: vars.idempotencyKey,
+          customer: (vars.orderFixture.customer - 'name') ++ {name: 'Changed Synthetic Account'}
+        }, 'application/json')
+      ]"
+                   mimeType="application/json"/>
+      <flow-ref name="mock-erp-create-order-process"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[vars.httpStatus]"
+                               is="#[MunitTools::equalTo(409)]"
+                               message="Reusing a key for changed order data must return HTTP 409."/>
+      <munit-tools:assert-that expression="#[read(payload, 'application/json').errorCode]"
+                               is="#[MunitTools::equalTo('IDEMPOTENCY_KEY_CONFLICT')]"
+                               message="The mock must return a stable idempotency conflict code."/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="mock-erp-concurrent-idempotency" description="AC-025: simultaneous same-key requests create and return one order">
+    <munit:execution>
+      <set-variable variableName="orderFixture"
+                    value="#[readUrl('classpath://fixtures/mock-order-request.json', 'application/json')]"/>
+      <set-variable variableName="idempotencyKey" value="#['006000000000015AAA']"/>
+      <set-variable variableName="correlationId" value="#['munit-idempotency-concurrent']"/>
+      <set-variable variableName="mockScenario" value="#['success']"/>
+      <parallel-foreach collection="#[['first', 'second']]" maxConcurrency="2">
+        <set-payload value="#[write((vars.orderFixture - 'clientReference') ++ {clientReference: vars.idempotencyKey}, 'application/json')]"
+                     mimeType="application/json"/>
+        <flow-ref name="mock-erp-create-order-process"/>
+      </parallel-foreach>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[sizeOf(payload)]"
+                               is="#[MunitTools::equalTo(2)]"
+                               message="Both concurrent callers must receive a response."/>
+      <munit-tools:assert-that expression="#[read(payload[0].payload, 'application/json').orderNumber]"
+                               is="#[MunitTools::equalTo('ERP-006000000000015AAA')]"
+                               message="The first caller must receive the created order."/>
+      <munit-tools:assert-that expression="#[not isEmpty(read(payload[0].payload, 'application/json').createdAt)]"
+                               is="#[MunitTools::equalTo(true)]"
+                               message="The created order must include its creation timestamp."/>
+      <munit-tools:assert-that expression="#[read(payload[0].payload, 'application/json').orderNumber]"
+                               is="#[MunitTools::equalTo(read(payload[1].payload, 'application/json').orderNumber)]"
+                               message="Concurrent duplicate requests must receive the same order."/>
+      <munit-tools:assert-that expression="#[read(payload[0].payload, 'application/json').createdAt]"
+                               is="#[MunitTools::equalTo(read(payload[1].payload, 'application/json').createdAt)]"
+                               message="Concurrent duplicate requests must receive the original result."/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="mock-erp-controlled-timeout" description="AC-013: the timeout scenario returns a deterministic 504 response">
+    <munit:execution>
+      <set-variable variableName="orderFixture"
+                    value="#[readUrl('classpath://fixtures/mock-order-request.json', 'application/json')]"/>
+      <set-variable variableName="idempotencyKey" value="#['006000000000016AAA']"/>
+      <set-variable variableName="correlationId" value="#['munit-mock-timeout']"/>
+      <set-variable variableName="mockScenario" value="#['timeout']"/>
+      <set-payload value="#[write((vars.orderFixture - 'clientReference') ++ {clientReference: vars.idempotencyKey}, 'application/json')]"
+                   mimeType="application/json"/>
+      <flow-ref name="mock-erp-create-order-process"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[vars.httpStatus]"
+                               is="#[MunitTools::equalTo(504)]"
+                               message="The timeout scenario must return HTTP 504."/>
+      <munit-tools:assert-that expression="#[read(payload, 'application/json').errorCode]"
+                               is="#[MunitTools::equalTo('ERP_TIMEOUT')]"
+                               message="The timeout scenario must return a stable error code."/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="mock-erp-rejects-invalid-order" description="FR-35: invalid order fields are rejected before idempotency storage">
+    <munit:execution>
+      <set-variable variableName="orderFixture"
+                    value="#[readUrl('classpath://fixtures/mock-order-request.json', 'application/json')]"/>
+      <set-variable variableName="idempotencyKey" value="#['006000000000017AAA']"/>
+      <set-variable variableName="correlationId" value="#['munit-mock-invalid-order']"/>
+      <set-variable variableName="mockScenario" value="#['success']"/>
+      <set-payload value="#[
+        write((vars.orderFixture - 'clientReference' - 'items') ++ {
+          clientReference: vars.idempotencyKey,
+          items: vars.orderFixture.items map ((item, index) ->
+            if (index == 0) (item - 'quantity') ++ {quantity: 0} else item
+          )
+        }, 'application/json')
+      ]"
+                   mimeType="application/json"/>
+      <flow-ref name="mock-erp-create-order-process"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[vars.httpStatus]"
+                               is="#[MunitTools::equalTo(400)]"
+                               message="Invalid order data must return HTTP 400."/>
+      <munit-tools:assert-that expression="#[read(payload, 'application/json').errorCode]"
+                               is="#[MunitTools::equalTo('ERP_VALIDATION_ERROR')]"
+                               message="Invalid order data must use the contract error code."/>
+      <munit-tools:assert-that expression="#[read(payload, 'application/json').details contains 'Every item quantity must be greater than zero.']"
+                               is="#[MunitTools::equalTo(true)]"
+                               message="The invalid quantity must be reported."/>
+    </munit:validation>
+  </munit:test>
+</mule>

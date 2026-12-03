@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd">
+  <salesforce:sfdc-config name="salesforce-config"
+                          doc:description="FR-06 SEC-02 SEC-03 SEC-04">
+    <salesforce:jwt-connection consumerKey="${secure::salesforce.jwt.consumer-key}"
+                               principal="${secure::salesforce.jwt.principal}"
+                               keyStore="${secure::salesforce.jwt.keystore-path}"
+                               storePassword="${secure::salesforce.secure.jwt-keystore-password}"
+                               tokenEndpoint="${SALESFORCE_TOKEN_ENDPOINT}"/>
+  </salesforce:sfdc-config>
+</mule>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+  <flow name="build-erp-order-request" doc:description="FR-15-FR-20 DR-02-DR-07">
+    <ee:transform doc:name="Map Salesforce Opportunity data to ERP order">
+      <ee:message>
+        <ee:set-payload resource="dwl/erp-order-request.dwl"/>
+      </ee:message>
+    </ee:transform>
+    <set-variable variableName="erpOrderRequest"
+                  value="#[payload]"
+                  doc:name="Preserve the mapped ERP order request"/>
+  </flow>
+</mule>

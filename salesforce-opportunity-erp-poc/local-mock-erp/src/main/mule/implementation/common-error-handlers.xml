@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+  <error-handler name="mock-erp-error-handler" doc:description="ERR-07-ERR-10 FR-37">
+    <on-error-continue type="ANY" logException="false" enableNotifications="false">
+      <set-variable variableName="errorStatus"
+                    value="#[500]"
+                    doc:name="Set a safe mock ERP failure status"/>
+      <set-variable variableName="errorCode"
+                    value="#['MOCK_ERP_INTERNAL_ERROR']"
+                    doc:name="Set a safe mock ERP failure code"/>
+      <set-variable variableName="errorMessage"
+                    value="#['The mock ERP could not complete the request.']"
+                    doc:name="Set a safe mock ERP failure message"/>
+      <set-variable variableName="errorDetails"
+                    value="#[[]]"
+                    doc:name="Remove internal error details"/>
+      <flow-ref name="build-mock-erp-error-response"
+                doc:name="Return the safe mock ERP error response"/>
+      <logger level="ERROR"
+              category="com.enterprise.localmockerp"
+              doc:name="Log mock ERP internal failure"
+              message="#[write({
+                eventName: 'mock-erp-order-failed',
+                correlationId: vars.correlationId default 'unknown',
+                applicationName: 'local-mock-erp',
+                environment: p('mule.env') default 'local',
+                flowName: 'mock-erp-orders-main',
+                source: 'https',
+                opportunityId: vars.idempotencyKey default null,
+                stage: vars.processingStage default 'order-validation',
+                status: vars.httpStatus default 500,
+                outcome: vars.errorCode,
+                muleErrorType: error.errorType.namespace ++ ':' ++ error.errorType.identifier
+              }, 'application/json')]"/>
+    </on-error-continue>
+  </error-handler>
+</mule>

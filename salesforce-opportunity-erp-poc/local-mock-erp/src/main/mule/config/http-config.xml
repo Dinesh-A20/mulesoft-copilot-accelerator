@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:tls="http://www.mulesoft.org/schema/mule/tls"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/tls http://www.mulesoft.org/schema/mule/tls/current/mule-tls.xsd">
+  <tls:context name="mock-erp-inbound-tls"
+               enabledProtocols="TLSv1.2,TLSv1.3"
+               doc:description="SEC-06">
+    <tls:key-store path="${LOCAL_TLS_KEYSTORE}"
+                   type="PKCS12"
+                   alias="${LOCAL_TLS_KEY_ALIAS}"
+                   password="${LOCAL_TLS_KEYSTORE_PASSWORD}"
+                   keyPassword="${LOCAL_TLS_KEYSTORE_PASSWORD}"/>
+  </tls:context>
+  <http:listener-config name="mock-erp-listener-config"
+                        doc:description="FR-35 FR-41 SEC-06">
+    <http:listener-connection host="${mock-erp.listener.host}"
+                              port="${mock-erp.listener.port}"
+                              protocol="HTTPS"
+                              tlsContext="mock-erp-inbound-tls"
+                              readTimeout="30000"/>
+  </http:listener-config>
+</mule>

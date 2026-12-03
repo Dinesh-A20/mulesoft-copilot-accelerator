@@ -1,0 +1,11 @@
+{
+  "main": "local-mock-erp-api-contract.yaml",
+  "name": "local mock erp api contract",
+  "classifier": "oas",
+  "organizationId": "27bd1dab-e419-4f0c-af97-5046e064ab0b",
+  "descriptorVersion": "1.0.0",
+  "groupId": "27bd1dab-e419-4f0c-af97-5046e064ab0b",
+  "assetId": "local-mock-erp-api-contract",
+  "version": "1.0.0",
+  "tags": []
+}

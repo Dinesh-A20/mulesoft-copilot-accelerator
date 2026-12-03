@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:apikit="http://www.mulesoft.org/schema/mule/mule-apikit"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/mule-apikit http://www.mulesoft.org/schema/mule/mule-apikit/current/mule-apikit.xsd">
+  <flow name="salesforce-opportunity-erp-api-main"
+        doc:description="FR-01-FR-05 FR-39 FR-40 SEC-01 SEC-05 NFR-04">
+    <http:listener config-ref="integration-api-listener-config"
+                   path="/*"
+                   allowedMethods="POST"
+                   doc:name="Accept local Opportunity order requests">
+      <http:response statusCode="#[vars.httpStatus default 200]">
+        <http:headers><![CDATA[#[{
+          "Content-Type": "application/json",
+          "X-Correlation-ID": vars.correlationId,
+          "Cache-Control": "no-store"
+        }]]]></http:headers>
+      </http:response>
+      <http:error-response statusCode="#[vars.httpStatus default 500]">
+        <http:body>#[payload]</http:body>
+        <http:headers><![CDATA[#[{
+          "Content-Type": "application/json",
+          "X-Correlation-ID": vars.correlationId default "unknown",
+          "Cache-Control": "no-store"
+        }]]]></http:headers>
+      </http:error-response>
+    </http:listener>
+    <set-variable variableName="startedAtMs"
+                  value="#[now() as Number {unit: 'milliseconds'}]"
+                  doc:name="Record Opportunity API request start"/>
+    <set-variable variableName="correlationId"
+                  value="#[
+                    if (isEmpty(attributes.headers.'X-Correlation-ID' default ''))
+                      uuid()
+                    else
+                      attributes.headers.'X-Correlation-ID'
+                  ]"
+                  doc:name="Capture or generate Opportunity correlation ID"/>
+    <set-variable variableName="processingStage"
+                  value="#['request-validation']"
+                  doc:name="Initialize the Opportunity processing stage"/>
+    <logger level="INFO"
+            category="com.enterprise.salesforceopportunityerp"
+            doc:name="Log Opportunity API request start"
+            message="#[write({
+              eventName: 'opportunity-order-started',
+              correlationId: vars.correlationId,
+              applicationName: 'salesforce-opportunity-erp-api',
+              environment: p('mule.env') default 'local',
+              flowName: 'salesforce-opportunity-erp-api-main',
+              source: 'https',
+              stage: vars.processingStage,
+              outcome: 'STARTED'
+            }, 'application/json')]"/>
+    <set-variable variableName="requestByteCount"
+                  value="#[(attributes.headers.'content-length' default sizeOf(payload as Binary)) as Number]"
+                  doc:name="Measure inbound request size"/>
+    <choice doc:name="Authorize and size-check the API request">
+      <when expression="#[
+        attributes.headers.client_id == null or
+        attributes.headers.client_secret == null or
+        attributes.headers.client_id != p('secure::api.client-id') or
+        attributes.headers.client_secret != p('secure::api.client-secret')
+      ]">
+        <raise-error type="APP:UNAUTHORIZED" description="Client credentials are missing or invalid."/>
+      </when>
+      <when expression="#[
+        lower(attributes.headers.'content-type' default '') != 'application/json' and
+        not (lower(attributes.headers.'content-type' default '') startsWith 'application/json;')
+      ]">
+        <raise-error type="APP:INVALID_REQUEST"
+                     description="The request content type must be application/json."/>
+      </when>
+      <when expression="#[vars.requestByteCount > 65536]">
+        <raise-error type="APP:PAYLOAD_TOO_LARGE" description="The request exceeds the 64 KiB limit."/>
+      </when>
+      <otherwise>
+        <apikit:router config-ref="salesforce-opportunity-erp-api-config"
+                       doc:name="Route the approved Opportunity API contract"/>
+      </otherwise>
+    </choice>
+    <flow-ref name="log-opportunity-order-completion"
+              doc:name="Log Opportunity API request completion"/>
+    <error-handler ref="salesforce-api-error-handler"/>
+  </flow>
+
+  <flow name="post:\api\v1\sales-orders\from-opportunity:salesforce-opportunity-erp-api-config"
+        doc:description="FR-01-FR-04 FR-06-FR-26">
+    <flow-ref name="opportunity-order-process"
+              doc:name="Process the Salesforce Opportunity order request"/>
+  </flow>
+</mule>
