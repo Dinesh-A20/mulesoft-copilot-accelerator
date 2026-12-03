@@ -11,7 +11,7 @@
                   value="#[payload.opportunityId]"
                   doc:name="Capture the Salesforce Opportunity ID"/>
     <choice doc:name="Require verified Salesforce currency configuration">
-      <when expression="#[not (p('salesforce.multiCurrencyEnabled') in ['true', 'false'])]">
+      <when expression="#[p('salesforce.multiCurrencyEnabled') != 'true' and p('salesforce.multiCurrencyEnabled') != 'false']">
         <raise-error type="APP:CONFIGURATION"
                      description="Salesforce currency configuration must be verified before use."/>
       </when>
@@ -56,13 +56,13 @@
     <set-variable variableName="httpStatus"
                   value="#[201]"
                   doc:name="Set the successful order HTTP status"/>
-    <set-payload value="#[{
+    <set-payload value="#[output application/java --- write({
       timestamp: now() >> 'UTC',
       correlationId: vars.correlationId,
       opportunityId: vars.opportunityId,
       erpOrderNumber: vars.erpResponse.orderNumber,
       status: 'Created'
-    }]"
+    }, 'application/json') as Binary]"
                  mimeType="application/json"
                  doc:name="Build the successful order response"/>
   </flow>

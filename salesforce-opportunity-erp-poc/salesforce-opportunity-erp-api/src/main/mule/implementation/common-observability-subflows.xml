@@ -36,7 +36,7 @@
               source: 'https',
               stage: vars.processingStage default 'request-validation',
               opportunityId: vars.opportunityId default null,
-              erpOrderNumber: if (vars.publicErrorCode default '') == 'RECONCILIATION_REQUIRED' then vars.erpResponse.orderNumber default null else null,
+              erpOrderNumber: if ((vars.publicErrorCode default '') == 'RECONCILIATION_REQUIRED') (vars.erpResponse.orderNumber default null) else null,
               muleErrorType: vars.muleErrorType default 'UNKNOWN',
               status: vars.httpStatus default 500,
               outcome: vars.publicErrorCode default 'INTERNAL_ERROR',

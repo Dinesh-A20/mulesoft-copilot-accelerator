@@ -58,7 +58,7 @@
               outcome: 'STARTED'
             }, 'application/json')]"/>
     <set-variable variableName="requestByteCount"
-                  value="#[(attributes.headers.'content-length' default sizeOf(payload as Binary)) as Number]"
+                  value="#[output application/java --- (attributes.headers.'content-length' default sizeOf(payload as Binary)) as Number]"
                   doc:name="Measure inbound request size"/>
     <choice doc:name="Authorize and size-check the API request">
       <when expression="#[

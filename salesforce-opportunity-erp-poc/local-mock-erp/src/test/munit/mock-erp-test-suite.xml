@@ -58,6 +58,79 @@
     </munit:validation>
   </munit:test>
 
+  <munit:test name="mock-erp-poc-sample-contract" description="FR-035 FR-036: accept the POC package sample over HTTPS">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="mock-erp-orders-main"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="munit-mock-erp-client"
+                    method="POST"
+                    path="/api/v1/orders"
+                    doc:name="Submit the POC sample order over HTTPS">
+        <http:body><![CDATA[#[write(readUrl('classpath://fixtures/poc-sample-erp-order-request.json', 'application/json'), 'application/json')]]]></http:body>
+        <http:headers><![CDATA[#[{
+          'Content-Type': 'application/json',
+          'X-Correlation-ID': 'munit-poc-sample',
+          'Idempotency-Key': '006000000000001AAA'
+        }]]]></http:headers>
+        <http:response-validator>
+          <http:success-status-code-validator values="200..599"/>
+        </http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]"
+                               is="#[MunitTools::equalTo(201)]"/>
+      <munit-tools:assert-that expression="#[read(payload, 'application/json').orderNumber]"
+                               is="#[MunitTools::equalTo('ERP-006000000000001AAA')]"/>
+      <munit-tools:assert-that expression="#[read(payload, 'application/json').clientReference]"
+                               is="#[MunitTools::equalTo('006000000000001AAA')]"/>
+      <munit-tools:assert-that expression="#[read(payload, 'application/json').status]"
+                               is="#[MunitTools::equalTo('CREATED')]"/>
+      <munit-tools:assert-that expression="#[not isEmpty(read(payload, 'application/json').createdAt)]"
+                               is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that expression="#[attributes.headers.'X-Correlation-ID']"
+                               is="#[MunitTools::equalTo('munit-poc-sample')]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="mock-erp-poc-controlled-scenarios" description="FR-038: return the POC controlled errors over HTTPS">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="mock-erp-orders-main"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <foreach collection="#[[
+        {scenario: 'validation-error', status: 400, code: 'ERP_VALIDATION_ERROR'},
+        {scenario: 'duplicate', status: 409, code: 'ERP_DUPLICATE_ORDER'},
+        {scenario: 'server-error', status: 500, code: 'ERP_UNAVAILABLE'},
+        {scenario: 'timeout', status: 504, code: 'ERP_TIMEOUT'}
+      ]]">
+        <set-variable variableName="scenarioCase" value="#[payload]"/>
+        <http:request config-ref="munit-mock-erp-client"
+                      method="POST"
+                      path="/api/v1/orders"
+                      doc:name="Submit the POC controlled error scenario">
+          <http:body><![CDATA[#[write(readUrl('classpath://fixtures/poc-sample-erp-order-request.json', 'application/json'), 'application/json')]]]></http:body>
+          <http:headers><![CDATA[#[{
+            'Content-Type': 'application/json',
+            'X-Correlation-ID': 'munit-poc-errors',
+            'Idempotency-Key': '006000000000001AAA',
+            'X-Mock-Scenario': vars.scenarioCase.scenario
+          }]]]></http:headers>
+          <http:response-validator>
+            <http:success-status-code-validator values="200..599"/>
+          </http:response-validator>
+        </http:request>
+        <munit-tools:assert-that expression="#[attributes.statusCode]"
+                                 is="#[MunitTools::equalTo(vars.scenarioCase.status)]"/>
+        <munit-tools:assert-that expression="#[read(payload, 'application/json').errorCode]"
+                                 is="#[MunitTools::equalTo(vars.scenarioCase.code)]"/>
+        <munit-tools:assert-that expression="#[read(payload, 'application/json').correlationId]"
+                                 is="#[MunitTools::equalTo('munit-poc-errors')]"/>
+      </foreach>
+    </munit:execution>
+  </munit:test>
+
   <munit:test name="mock-erp-idempotency-replay" description="AC-023: replaying the same request returns the original response">
     <munit:execution>
       <set-variable variableName="orderFixture"

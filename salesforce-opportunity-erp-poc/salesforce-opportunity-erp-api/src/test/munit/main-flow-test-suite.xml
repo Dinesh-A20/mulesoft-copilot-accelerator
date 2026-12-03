@@ -146,6 +146,7 @@
   <munit:test name="salesforce-opportunity-api-success" description="AC-001 AC-015: exercise the HTTPS listener, APIKit route, orchestration, and success response">
     <munit:enable-flow-sources>
       <munit:enable-flow-source value="salesforce-opportunity-erp-api-main"/>
+      <munit:enable-flow-source value="post:\api\v1\sales-orders\from-opportunity:salesforce-opportunity-erp-api-config"/>
     </munit:enable-flow-sources>
     <munit:behavior>
       <munit-tools:mock-when processor="salesforce:query">
@@ -167,12 +168,12 @@
           <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Create ERP sales order']"/>
         </munit-tools:with-attributes>
         <munit-tools:then-return>
-          <munit-tools:payload value="#[{
+          <munit-tools:payload value="#[write({
             orderNumber: 'ERP-006000000000001AAA',
             clientReference: '006000000000001AAA',
             status: 'CREATED',
             createdAt: '2026-01-15T12:00:00Z'
-          }]"
+          }, 'application/json') as Binary]"
                                mediaType="application/json"/>
           <munit-tools:attributes value="#[{statusCode: 201, headers: {}}]"/>
         </munit-tools:then-return>
@@ -194,7 +195,7 @@
                     method="POST"
                     path="/api/v1/sales-orders/from-opportunity"
                     doc:name="Call Opportunity order API over HTTPS">
-        <http:body><![CDATA[#[{opportunityId: '006000000000001AAA'}]]]></http:body>
+        <http:body><![CDATA[#[output application/java --- write({opportunityId: '006000000000001AAA'}, 'application/json') as Binary]]]></http:body>
         <http:headers><![CDATA[#[{
           'Content-Type': 'application/json',
           'client_id': p('secure::api.client-id'),
@@ -233,6 +234,7 @@
   <munit:test name="salesforce-opportunity-api-business-validation" description="AC-004: reject an ineligible Opportunity before the ERP call">
     <munit:enable-flow-sources>
       <munit:enable-flow-source value="salesforce-opportunity-erp-api-main"/>
+      <munit:enable-flow-source value="post:\api\v1\sales-orders\from-opportunity:salesforce-opportunity-erp-api-config"/>
     </munit:enable-flow-sources>
     <munit:behavior>
       <munit-tools:mock-when processor="salesforce:query">
@@ -252,7 +254,7 @@
                     method="POST"
                     path="/api/v1/sales-orders/from-opportunity"
                     doc:name="Call Opportunity order API with a non-won record">
-        <http:body><![CDATA[#[{opportunityId: '006000000000002AAA'}]]]></http:body>
+        <http:body><![CDATA[#[output application/java --- write({opportunityId: '006000000000002AAA'}, 'application/json') as Binary]]]></http:body>
         <http:headers><![CDATA[#[{
           'Content-Type': 'application/json',
           'client_id': p('secure::api.client-id'),
@@ -287,6 +289,7 @@
   <munit:test name="salesforce-opportunity-api-query-connectivity-failure" description="AC-032: Salesforce connectivity failure returns a safe 502 before ERP">
     <munit:enable-flow-sources>
       <munit:enable-flow-source value="salesforce-opportunity-erp-api-main"/>
+      <munit:enable-flow-source value="post:\api\v1\sales-orders\from-opportunity:salesforce-opportunity-erp-api-config"/>
     </munit:enable-flow-sources>
     <munit:behavior>
       <munit-tools:mock-when processor="salesforce:query">
@@ -303,7 +306,7 @@
                     method="POST"
                     path="/api/v1/sales-orders/from-opportunity"
                     doc:name="Call Opportunity order API when Salesforce is unavailable">
-        <http:body><![CDATA[#[{opportunityId: '006000000000001AAA'}]]]></http:body>
+        <http:body><![CDATA[#[output application/java --- write({opportunityId: '006000000000001AAA'}, 'application/json') as Binary]]]></http:body>
         <http:headers><![CDATA[#[{
           'Content-Type': 'application/json',
           'client_id': p('secure::api.client-id'),
@@ -340,6 +343,7 @@
   <munit:test name="salesforce-opportunity-api-erp-timeout" description="AC-013: map an ERP timeout to the public 504 response">
     <munit:enable-flow-sources>
       <munit:enable-flow-source value="salesforce-opportunity-erp-api-main"/>
+      <munit:enable-flow-source value="post:\api\v1\sales-orders\from-opportunity:salesforce-opportunity-erp-api-config"/>
     </munit:enable-flow-sources>
     <munit:behavior>
       <munit-tools:mock-when processor="salesforce:query">
@@ -358,7 +362,7 @@
           <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Create ERP sales order']"/>
         </munit-tools:with-attributes>
         <munit-tools:then-return>
-          <munit-tools:payload value="#[{errorCode: 'ERP_TIMEOUT', message: 'Simulated timeout'}]"
+          <munit-tools:payload value="#[write({errorCode: 'ERP_TIMEOUT', message: 'Simulated timeout'}, 'application/json') as Binary]"
                                mediaType="application/json"/>
           <munit-tools:attributes value="#[{statusCode: 504, headers: {}}]"/>
         </munit-tools:then-return>
@@ -369,7 +373,7 @@
                     method="POST"
                     path="/api/v1/sales-orders/from-opportunity"
                     doc:name="Call Opportunity order API for ERP timeout">
-        <http:body><![CDATA[#[{opportunityId: '006000000000001AAA'}]]]></http:body>
+        <http:body><![CDATA[#[output application/java --- write({opportunityId: '006000000000001AAA'}, 'application/json') as Binary]]]></http:body>
         <http:headers><![CDATA[#[{
           'Content-Type': 'application/json',
           'client_id': p('secure::api.client-id'),
@@ -394,6 +398,7 @@
   <munit:test name="salesforce-opportunity-api-erp-connectivity-failure" description="AC-013: an ERP connection failure returns 504 without retrying">
     <munit:enable-flow-sources>
       <munit:enable-flow-source value="salesforce-opportunity-erp-api-main"/>
+      <munit:enable-flow-source value="post:\api\v1\sales-orders\from-opportunity:salesforce-opportunity-erp-api-config"/>
     </munit:enable-flow-sources>
     <munit:behavior>
       <munit-tools:mock-when processor="salesforce:query">
@@ -421,7 +426,7 @@
                     method="POST"
                     path="/api/v1/sales-orders/from-opportunity"
                     doc:name="Call Opportunity order API when ERP is unreachable">
-        <http:body><![CDATA[#[{opportunityId: '006000000000001AAA'}]]]></http:body>
+        <http:body><![CDATA[#[output application/java --- write({opportunityId: '006000000000001AAA'}, 'application/json') as Binary]]]></http:body>
         <http:headers><![CDATA[#[{
           'Content-Type': 'application/json',
           'client_id': p('secure::api.client-id'),
@@ -451,6 +456,7 @@
   <munit:test name="salesforce-opportunity-api-reconciliation-required" description="AC-014: report reconciliation when Salesforce writeback fails after ERP success">
     <munit:enable-flow-sources>
       <munit:enable-flow-source value="salesforce-opportunity-erp-api-main"/>
+      <munit:enable-flow-source value="post:\api\v1\sales-orders\from-opportunity:salesforce-opportunity-erp-api-config"/>
     </munit:enable-flow-sources>
     <munit:behavior>
       <munit-tools:mock-when processor="salesforce:query">
@@ -469,12 +475,12 @@
           <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Create ERP sales order']"/>
         </munit-tools:with-attributes>
         <munit-tools:then-return>
-          <munit-tools:payload value="#[{
+          <munit-tools:payload value="#[write({
             orderNumber: 'ERP-006000000000001AAA',
             clientReference: '006000000000001AAA',
             status: 'CREATED',
             createdAt: '2026-01-15T12:00:00Z'
-          }]"
+          }, 'application/json') as Binary]"
                                mediaType="application/json"/>
           <munit-tools:attributes value="#[{statusCode: 201, headers: {}}]"/>
         </munit-tools:then-return>
@@ -496,7 +502,7 @@
                     method="POST"
                     path="/api/v1/sales-orders/from-opportunity"
                     doc:name="Call Opportunity order API for Salesforce reconciliation">
-        <http:body><![CDATA[#[{opportunityId: '006000000000001AAA'}]]]></http:body>
+        <http:body><![CDATA[#[output application/java --- write({opportunityId: '006000000000001AAA'}, 'application/json') as Binary]]]></http:body>
         <http:headers><![CDATA[#[{
           'Content-Type': 'application/json',
           'client_id': p('secure::api.client-id'),
@@ -524,6 +530,7 @@
   <munit:test name="salesforce-opportunity-api-writeback-connectivity-failure" description="AC-014: Salesforce connector failure after ERP success requires reconciliation">
     <munit:enable-flow-sources>
       <munit:enable-flow-source value="salesforce-opportunity-erp-api-main"/>
+      <munit:enable-flow-source value="post:\api\v1\sales-orders\from-opportunity:salesforce-opportunity-erp-api-config"/>
     </munit:enable-flow-sources>
     <munit:behavior>
       <munit-tools:mock-when processor="salesforce:query">
@@ -542,12 +549,12 @@
           <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Create ERP sales order']"/>
         </munit-tools:with-attributes>
         <munit-tools:then-return>
-          <munit-tools:payload value="#[{
+          <munit-tools:payload value="#[write({
             orderNumber: 'ERP-006000000000001AAA',
             clientReference: '006000000000001AAA',
             status: 'CREATED',
             createdAt: '2026-01-15T12:00:00Z'
-          }]" mediaType="application/json"/>
+          }, 'application/json') as Binary]" mediaType="application/json"/>
           <munit-tools:attributes value="#[{statusCode: 201, headers: {}}]"/>
         </munit-tools:then-return>
       </munit-tools:mock-when>
@@ -565,7 +572,7 @@
                     method="POST"
                     path="/api/v1/sales-orders/from-opportunity"
                     doc:name="Call Opportunity order API when Salesforce writeback is unavailable">
-        <http:body><![CDATA[#[{opportunityId: '006000000000001AAA'}]]]></http:body>
+        <http:body><![CDATA[#[output application/java --- write({opportunityId: '006000000000001AAA'}, 'application/json') as Binary]]]></http:body>
         <http:headers><![CDATA[#[{
           'Content-Type': 'application/json',
           'client_id': p('secure::api.client-id'),
@@ -602,6 +609,7 @@
   <munit:test name="salesforce-opportunity-api-invalid-erp-response" description="AC-031: reject malformed ERP success before Salesforce writeback">
     <munit:enable-flow-sources>
       <munit:enable-flow-source value="salesforce-opportunity-erp-api-main"/>
+      <munit:enable-flow-source value="post:\api\v1\sales-orders\from-opportunity:salesforce-opportunity-erp-api-config"/>
     </munit:enable-flow-sources>
     <munit:behavior>
       <munit-tools:mock-when processor="salesforce:query">
@@ -620,13 +628,20 @@
           <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Create ERP sales order']"/>
         </munit-tools:with-attributes>
         <munit-tools:then-return>
-          <munit-tools:payload value="#[{
+          <munit-tools:payload value="#[write({
             clientReference: '006000000000001AAA',
             status: 'CREATED',
             createdAt: '2026-01-15T12:00:00Z'
-          }]"
+          }, 'application/json') as Binary]"
                                mediaType="application/json"/>
           <munit-tools:attributes value="#[{statusCode: 201, headers: {}}]"/>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="salesforce:update">
+        <munit-tools:then-return>
+          <munit-tools:variables>
+            <munit-tools:variable key="salesforceUpdateResult" value="#[[{success: true}]]"/>
+          </munit-tools:variables>
         </munit-tools:then-return>
       </munit-tools:mock-when>
     </munit:behavior>
@@ -635,7 +650,7 @@
                     method="POST"
                     path="/api/v1/sales-orders/from-opportunity"
                     doc:name="Call Opportunity order API for malformed ERP response">
-        <http:body><![CDATA[#[{opportunityId: '006000000000001AAA'}]]]></http:body>
+        <http:body><![CDATA[#[output application/java --- write({opportunityId: '006000000000001AAA'}, 'application/json') as Binary]]]></http:body>
         <http:headers><![CDATA[#[{
           'Content-Type': 'application/json',
           'client_id': p('secure::api.client-id'),
@@ -665,13 +680,14 @@
   <munit:test name="salesforce-opportunity-api-invalid-client" description="AC-022: reject invalid client credentials before Salesforce access">
     <munit:enable-flow-sources>
       <munit:enable-flow-source value="salesforce-opportunity-erp-api-main"/>
+      <munit:enable-flow-source value="post:\api\v1\sales-orders\from-opportunity:salesforce-opportunity-erp-api-config"/>
     </munit:enable-flow-sources>
     <munit:execution>
       <http:request config-ref="munit-local-api-client"
                     method="POST"
                     path="/api/v1/sales-orders/from-opportunity"
                     doc:name="Call Opportunity order API without client credentials">
-        <http:body><![CDATA[#[{opportunityId: '006000000000001AAA'}]]]></http:body>
+        <http:body><![CDATA[#[output application/java --- write({opportunityId: '006000000000001AAA'}, 'application/json') as Binary]]]></http:body>
         <http:headers><![CDATA[#[{'Content-Type': 'application/json'}]]]></http:headers>
         <http:response-validator>
           <http:success-status-code-validator values="200..599"/>
@@ -692,6 +708,7 @@
   <munit:test name="salesforce-opportunity-api-not-found" description="AC-003: return 404 and do not call ERP when Salesforce returns no record">
     <munit:enable-flow-sources>
       <munit:enable-flow-source value="salesforce-opportunity-erp-api-main"/>
+      <munit:enable-flow-source value="post:\api\v1\sales-orders\from-opportunity:salesforce-opportunity-erp-api-config"/>
     </munit:enable-flow-sources>
     <munit:behavior>
       <munit-tools:mock-when processor="salesforce:query">
@@ -710,7 +727,7 @@
                     method="POST"
                     path="/api/v1/sales-orders/from-opportunity"
                     doc:name="Call Opportunity order API for an unknown Opportunity">
-        <http:body><![CDATA[#[{opportunityId: '006000000000018AAA'}]]]></http:body>
+        <http:body><![CDATA[#[output application/java --- write({opportunityId: '006000000000018AAA'}, 'application/json') as Binary]]]></http:body>
         <http:headers><![CDATA[#[{
           'Content-Type': 'application/json',
           'client_id': p('secure::api.client-id'),
@@ -739,6 +756,7 @@
   <munit:test name="salesforce-opportunity-api-already-synchronized" description="AC-009: reject an Opportunity that already has an ERP order">
     <munit:enable-flow-sources>
       <munit:enable-flow-source value="salesforce-opportunity-erp-api-main"/>
+      <munit:enable-flow-source value="post:\api\v1\sales-orders\from-opportunity:salesforce-opportunity-erp-api-config"/>
     </munit:enable-flow-sources>
     <munit:behavior>
       <munit-tools:mock-when processor="salesforce:query">
@@ -761,7 +779,7 @@
                     method="POST"
                     path="/api/v1/sales-orders/from-opportunity"
                     doc:name="Call Opportunity order API for a synchronized Opportunity">
-        <http:body><![CDATA[#[{opportunityId: '006000000000001AAA'}]]]></http:body>
+        <http:body><![CDATA[#[output application/java --- write({opportunityId: '006000000000001AAA'}, 'application/json') as Binary]]]></http:body>
         <http:headers><![CDATA[#[{
           'Content-Type': 'application/json',
           'client_id': p('secure::api.client-id'),
@@ -790,6 +808,7 @@
   <munit:test name="salesforce-opportunity-api-total-mismatch" description="AC-008: reject an amount variance greater than USD 0.01 before ERP">
     <munit:enable-flow-sources>
       <munit:enable-flow-source value="salesforce-opportunity-erp-api-main"/>
+      <munit:enable-flow-source value="post:\api\v1\sales-orders\from-opportunity:salesforce-opportunity-erp-api-config"/>
     </munit:enable-flow-sources>
     <munit:behavior>
       <munit-tools:mock-when processor="salesforce:query">
@@ -812,7 +831,7 @@
                     method="POST"
                     path="/api/v1/sales-orders/from-opportunity"
                     doc:name="Call Opportunity order API for a total mismatch">
-        <http:body><![CDATA[#[{opportunityId: '006000000000001AAA'}]]]></http:body>
+        <http:body><![CDATA[#[output application/java --- write({opportunityId: '006000000000001AAA'}, 'application/json') as Binary]]]></http:body>
         <http:headers><![CDATA[#[{
           'Content-Type': 'application/json',
           'client_id': p('secure::api.client-id'),
@@ -838,13 +857,14 @@
   <munit:test name="salesforce-opportunity-api-missing-id" description="AC-002: reject a missing Opportunity ID before Salesforce access">
     <munit:enable-flow-sources>
       <munit:enable-flow-source value="salesforce-opportunity-erp-api-main"/>
+      <munit:enable-flow-source value="post:\api\v1\sales-orders\from-opportunity:salesforce-opportunity-erp-api-config"/>
     </munit:enable-flow-sources>
     <munit:execution>
       <http:request config-ref="munit-local-api-client"
                     method="POST"
                     path="/api/v1/sales-orders/from-opportunity"
                     doc:name="Call Opportunity order API without an Opportunity ID">
-        <http:body><![CDATA[#[{}]]]></http:body>
+        <http:body><![CDATA[#[output application/java --- write({}, 'application/json') as Binary]]]></http:body>
         <http:headers><![CDATA[#[{
           'Content-Type': 'application/json',
           'client_id': p('secure::api.client-id'),
@@ -866,16 +886,17 @@
   <munit:test name="salesforce-opportunity-api-payload-too-large" description="AC-021: return 413 before Salesforce access for a body larger than 64 KiB">
     <munit:enable-flow-sources>
       <munit:enable-flow-source value="salesforce-opportunity-erp-api-main"/>
+      <munit:enable-flow-source value="post:\api\v1\sales-orders\from-opportunity:salesforce-opportunity-erp-api-config"/>
     </munit:enable-flow-sources>
     <munit:execution>
       <http:request config-ref="munit-local-api-client"
                     method="POST"
                     path="/api/v1/sales-orders/from-opportunity"
                     doc:name="Call Opportunity order API with an oversized body">
-        <http:body><![CDATA[#[write({
+        <http:body><![CDATA[#[output application/java --- write({
           opportunityId: '006000000000001AAA',
           padding: ((1 to 70000) map ((index) -> 'x')) joinBy ''
-        }, 'application/json')]]]></http:body>
+        }, 'application/json') as Binary]]]></http:body>
         <http:headers><![CDATA[#[{
           'Content-Type': 'application/json',
           'client_id': p('secure::api.client-id'),
@@ -900,6 +921,7 @@
   <munit:test name="salesforce-opportunity-api-erp-validation-error" description="AC-010: map ERP HTTP 400 to API HTTP 422">
     <munit:enable-flow-sources>
       <munit:enable-flow-source value="salesforce-opportunity-erp-api-main"/>
+      <munit:enable-flow-source value="post:\api\v1\sales-orders\from-opportunity:salesforce-opportunity-erp-api-config"/>
     </munit:enable-flow-sources>
     <munit:behavior>
       <munit-tools:mock-when processor="salesforce:query">
@@ -918,7 +940,7 @@
           <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Create ERP sales order']"/>
         </munit-tools:with-attributes>
         <munit-tools:then-return>
-          <munit-tools:payload value="#[{errorCode: 'ERP_VALIDATION_ERROR', message: 'Rejected'}]"
+          <munit-tools:payload value="#[write({errorCode: 'ERP_VALIDATION_ERROR', message: 'Rejected'}, 'application/json') as Binary]"
                                mediaType="application/json"/>
           <munit-tools:attributes value="#[{statusCode: 400, headers: {}}]"/>
         </munit-tools:then-return>
@@ -929,7 +951,7 @@
                     method="POST"
                     path="/api/v1/sales-orders/from-opportunity"
                     doc:name="Call Opportunity order API for ERP validation">
-        <http:body><![CDATA[#[{opportunityId: '006000000000001AAA'}]]]></http:body>
+        <http:body><![CDATA[#[output application/java --- write({opportunityId: '006000000000001AAA'}, 'application/json') as Binary]]]></http:body>
         <http:headers><![CDATA[#[{
           'Content-Type': 'application/json',
           'client_id': p('secure::api.client-id'),
@@ -953,6 +975,7 @@
   <munit:test name="salesforce-opportunity-api-erp-duplicate" description="AC-011: map ERP HTTP 409 to API HTTP 409">
     <munit:enable-flow-sources>
       <munit:enable-flow-source value="salesforce-opportunity-erp-api-main"/>
+      <munit:enable-flow-source value="post:\api\v1\sales-orders\from-opportunity:salesforce-opportunity-erp-api-config"/>
     </munit:enable-flow-sources>
     <munit:behavior>
       <munit-tools:mock-when processor="salesforce:query">
@@ -971,7 +994,7 @@
           <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Create ERP sales order']"/>
         </munit-tools:with-attributes>
         <munit-tools:then-return>
-          <munit-tools:payload value="#[{errorCode: 'ERP_DUPLICATE_ORDER', message: 'Duplicate'}]"
+          <munit-tools:payload value="#[write({errorCode: 'ERP_DUPLICATE_ORDER', message: 'Duplicate'}, 'application/json') as Binary]"
                                mediaType="application/json"/>
           <munit-tools:attributes value="#[{statusCode: 409, headers: {}}]"/>
         </munit-tools:then-return>
@@ -982,7 +1005,7 @@
                     method="POST"
                     path="/api/v1/sales-orders/from-opportunity"
                     doc:name="Call Opportunity order API for ERP duplicate">
-        <http:body><![CDATA[#[{opportunityId: '006000000000001AAA'}]]]></http:body>
+        <http:body><![CDATA[#[output application/java --- write({opportunityId: '006000000000001AAA'}, 'application/json') as Binary]]]></http:body>
         <http:headers><![CDATA[#[{
           'Content-Type': 'application/json',
           'client_id': p('secure::api.client-id'),
@@ -1006,6 +1029,7 @@
   <munit:test name="salesforce-opportunity-api-erp-unavailable" description="AC-012: map ERP HTTP 500 to API HTTP 502">
     <munit:enable-flow-sources>
       <munit:enable-flow-source value="salesforce-opportunity-erp-api-main"/>
+      <munit:enable-flow-source value="post:\api\v1\sales-orders\from-opportunity:salesforce-opportunity-erp-api-config"/>
     </munit:enable-flow-sources>
     <munit:behavior>
       <munit-tools:mock-when processor="salesforce:query">
@@ -1024,7 +1048,7 @@
           <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Create ERP sales order']"/>
         </munit-tools:with-attributes>
         <munit-tools:then-return>
-          <munit-tools:payload value="#[{errorCode: 'ERP_UNAVAILABLE', message: 'Unavailable'}]"
+          <munit-tools:payload value="#[write({errorCode: 'ERP_UNAVAILABLE', message: 'Unavailable'}, 'application/json') as Binary]"
                                mediaType="application/json"/>
           <munit-tools:attributes value="#[{statusCode: 500, headers: {}}]"/>
         </munit-tools:then-return>
@@ -1035,7 +1059,7 @@
                     method="POST"
                     path="/api/v1/sales-orders/from-opportunity"
                     doc:name="Call Opportunity order API for ERP server error">
-        <http:body><![CDATA[#[{opportunityId: '006000000000001AAA'}]]]></http:body>
+        <http:body><![CDATA[#[output application/java --- write({opportunityId: '006000000000001AAA'}, 'application/json') as Binary]]]></http:body>
         <http:headers><![CDATA[#[{
           'Content-Type': 'application/json',
           'client_id': p('secure::api.client-id'),

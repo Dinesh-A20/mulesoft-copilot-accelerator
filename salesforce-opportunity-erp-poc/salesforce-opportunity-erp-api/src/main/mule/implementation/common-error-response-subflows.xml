@@ -72,7 +72,7 @@ var response = responses[publicKey] default responses.INTERNAL_ERROR
     <set-variable variableName="muleErrorType"
                   value="#[vars.publicError.technicalErrorType]"
                   doc:name="Capture the Mule error type for safe logging"/>
-    <set-payload value="#[vars.publicError.body]"
+    <set-payload value="#[output application/java --- write(vars.publicError.body, 'application/json') as Binary]"
                  mimeType="application/json"
                  doc:name="Set the safe API error body"/>
   </sub-flow>

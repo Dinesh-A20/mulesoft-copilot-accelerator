@@ -26,15 +26,12 @@
               stage: vars.processingStage,
               outcome: 'STARTED'
             }, 'application/json')]"/>
-    <set-payload value="#[vars.erpOrderRequest]"
-                 mimeType="application/json"
-                 doc:name="Prepare the validated ERP order payload"/>
     <http:request config-ref="erp-request-config"
                   method="POST"
                   url="${erp.baseUrl}/api/v1/orders"
                   responseTimeout="${erp.timeoutMillis}"
                   doc:name="Create ERP sales order">
-      <http:body><![CDATA[#[payload]]]></http:body>
+      <http:body><![CDATA[#[output application/java --- write(vars.erpOrderRequest, 'application/json') as Binary]]]></http:body>
       <http:headers><![CDATA[#[{
         "Content-Type": "application/json",
         "X-Correlation-ID": vars.correlationId,
@@ -54,15 +51,15 @@
       <when expression="#[vars.erpHttpStatus == 201]">
         <choice doc:name="Require a complete matching ERP success response">
           <when expression="#[
-            vars.erpResponse == null or
-            not (vars.erpResponse.orderNumber is String) or
+            !(vars.erpResponse is Object) or
+            !(vars.erpResponse.orderNumber is String) or
             isEmpty(vars.erpResponse.orderNumber default '') or
-            not (vars.erpResponse.clientReference is String) or
+            !(vars.erpResponse.clientReference is String) or
             vars.erpResponse.clientReference != vars.opportunityId or
-            not (vars.erpResponse.status is String) or
+            !(vars.erpResponse.status is String) or
             vars.erpResponse.status != 'CREATED' or
-            not (vars.erpResponse.createdAt is String) or
-            not (vars.erpResponse.createdAt matches /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}.*(Z|[+-]\d{2}:\d{2})$/)
+            !(vars.erpResponse.createdAt is String) or
+            !(vars.erpResponse.createdAt matches /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}.*(Z|[+-]\d{2}:\d{2})$/)
           ]">
             <raise-error type="APP:ERP_INVALID_RESPONSE"
                          description="The ERP returned an invalid success response."/>
