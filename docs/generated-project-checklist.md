@@ -10,6 +10,9 @@
 - [ ] No credentials or private values are source-controlled.
 - [ ] DataWeave mappings cover null, date, and boundary cases.
 - [ ] MUnit success, negative, timeout, retry, and replay cases exist.
+- [ ] Build and isolated MUnit results are recorded; missing configuration and secure-property references are presented without collecting secret values.
+- [ ] Required controlled runtime tests have scoped non-production authorization, readiness checks, bounded requests, and response/side-effect evidence; otherwise they are explicitly failed, blocked, or not run.
+- [ ] Fixes have affected MUnit and authorized runtime retest evidence; final review and per-criterion results, risks, and next actions are reported in chat.
 - [ ] Streaming, pagination, batching, pooling, caching, and retry limits are suitable.
 - [ ] CI build, test, security, and deployment gates exist.
 - [ ] Health, metrics, logs, alerts, rollback, and replay are documented.

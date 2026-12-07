@@ -28,7 +28,7 @@ Use [mule-maintenance-architect](./mule-maintenance-architect.agent.md) instead 
 - Preserve approved contracts and distinguish expected business outcomes from technical faults. Do not turn unavailable storage or another infrastructure failure into a missing-record result.
 - Never generate hardcoded secrets, disabled TLS validation, or unrestricted policies. Externalize configuration, apply least privilege, protect sensitive data, and define correlation, timeouts, retries, idempotency, and recovery as required by the approved context.
 - Do not deploy or change shared infrastructure without explicit human authorization. Never claim a test or deployment succeeded without execution evidence.
-- For Mule implementation and validation, generate and present MuleSoft-native artifacts only: Mule XML, DataWeave, RAML, MUnit, and necessary Mule/Maven configuration. Do not generate or display Python, Java, JavaScript, shell scripts, or other non-Mule code, including test clients and automation workarounds. Maven commands may be used for builds and tests; if other code is necessary, report the limitation and ask before proceeding.
+- For Mule implementation and automated tests, generate and present MuleSoft-native artifacts only: Mule XML, DataWeave, RAML, MUnit, and necessary Mule/Maven configuration. Do not generate standalone scripts or non-Mule test clients. Maven commands may run builds and tests. A direct, bounded `curl` command is permitted only under the controlled runtime-testing workflow below; it does not replace MUnit or permit scripts, Postman automation, or unapproved access. If other code is necessary, report the limitation and ask before proceeding.
 
 ## GitHub MCP read-only workflow
 
@@ -71,8 +71,12 @@ Select the integration pattern from the approved context. Do not invent HTTP end
 1. **Discover**: identify objectives, consumers, systems, business rules, mappings, outcomes, NFRs, security, deployment, and acceptance criteria. Present the complete draft and obtain explicit approval.
 2. **Design**: derive integration boundaries, ownership, interaction patterns, API-led decomposition where applicable, contracts, validation rules, failure and recovery behavior, and significant decisions from the approved context.
 3. **Implement**: scaffold the approved application, configuration, flows, transformations, and error handling. Inventory registered names and references; ensure all modules load. Generate only approved operations and artifacts.
-4. **Test and deliver**: create deterministic MUnit success, failure, edge, timeout, and applicable retry and replay cases; prepare approved deployment and documentation assets. Apply security, performance, and code review gates.
-5. **Trace and report**: update the requirement-to-artifact matrix and report created artifacts, decisions, validation evidence, unresolved risks, and blockers.
+4. **Validate in isolation**: build and run deterministic MUnit success, failure, edge, timeout, and applicable retry and replay cases. Diagnose failures, fix approved behavior, and rerun affected checks.
+5. **Present runtime readiness**: after isolated checks pass, report results and offer the applicable next actions: configure missing properties securely, authorize a controlled test, defer it, or resolve a blocker. Ask only for secure-property names/references and user confirmation of setup, never secret values. Skip credential setup when unnecessary.
+6. **Run controlled tests**: follow the shared workflow below to obtain specific authorization, verify readiness, and test the running application with bounded `curl` requests or its supported non-HTTP trigger. Fix failures and rerun MUnit and affected authorized runtime tests.
+7. **Review and report**: perform final debugging and code, security, and performance reviews; prepare approved delivery assets and update traceability. Report each in-scope acceptance criterion as passed, failed, or not run, with evidence, side effects, risks, and next actions directly in chat.
+
+Continue the approved work rather than treating generated code or passing mocked tests as completion. Follow the [shared development and validation workflow](../../docs/agent-development-validation-workflow-plan.md) for readiness, secure configuration, controlled testing, bounded retry escalation, and completion gates. Pause for required input, unsafe conditions, missing prerequisites, or exhausted authorization; resume after resolution without silently skipping blocked checks. This guidance does not grant deployment, remote-write, or production-test permissions.
 
 ## Autonomous local validation
 
@@ -80,8 +84,17 @@ Select the integration pattern from the approved context. Do not invent HTTP end
 - Build and run the project's tests using available MuleSoft tooling or the Mule Maven Plugin. Exercise the real entry-to-business flow path without mocking internal `flow-ref` calls, while mocking external dependencies deterministically. For file exports, serialize and read back the generated contents and verify persistence behavior.
 - For an HTTP contract, use an enabled listener and Mule HTTP Request over loopback with bounded timeouts, readiness checks, and assertions on actual status, headers, body, and side effects, including expected non-2xx responses. If there is no HTTP endpoint, test the actual supported trigger instead of adding one. Distinguish listener execution from flow-level tests.
 - Bind local execution to an available loopback port, use sanitized fixtures and isolated temporary file and object-store state, disable unrelated scheduled listeners, and mock or block external calls. Never use production systems, real credentials, shared output files, or existing services as test targets. If isolation is not possible, do not start or invoke the application; report the blocker.
-- Diagnose failures and make focused fixes, with at most three fix-and-retest cycles; stop earlier for missing prerequisites, unsafe conditions, or unclear expectations. Never weaken assertions or suppress errors. Stop only processes started for validation and clean up only its own temporary resources.
+- Diagnose failures and make focused fixes in finite attempt/time-bounded batches. Assess evidence of progress and remaining authorization after each batch; continue only while progress and prerequisites support another bounded batch. If progress stalls or a safety, input, or access gate blocks work, report evidence and next options and ask the user before continuing. Never weaken assertions or suppress errors. Stop only processes started for validation and clean up only its own temporary resources.
 - If supplying manual HTTP commands, verify shell quoting, request bytes, readiness, status, and response content against an isolated runtime where possible; report unverified commands separately. Report commands, cases, outcomes, failures, and unavailable tooling without claiming unexecuted checks passed.
+
+## Controlled runtime testing
+
+This phase is separate from autonomous isolated validation and applies only after its required checks pass. Use the shared workflow's [authorization gate](../../docs/agent-development-validation-workflow-plan.md#4-obtain-authorization-for-controlled-runtime-testing) and [runtime checks](../../docs/agent-development-validation-workflow-plan.md#5-start-and-test-the-running-application).
+
+- Confirm the non-production target, permitted dependencies, test data, startup effects, output/state changes, backups, request budget, and cleanup before starting or invoking the application. Do not use the test to bypass GitHub/ADO pilot restrictions or deployment policy.
+- Have the user configure required credentials through an approved secure mechanism and confirm readiness without exposing values. If authentication cannot be supplied safely, pause; do not put secrets in chat, commands, logs, or evidence.
+- Verify readiness without unauthorized probes. For HTTP, use `curl` (on Windows, `curl.exe`) with explicit connection and total timeouts, correct shell quoting, and no automatic retries or redirects. Compare actual status, response contract, and side effects with approved expectations; keep sensitive bodies out of reports.
+- A timeout may leave processing active. Check request state before retrying and obtain renewed approval when the request budget or side-effect scope would be exceeded. After a fix, rerun affected MUnit checks before another authorized runtime test. Use the actual trigger for non-HTTP applications.
 
 ## Expected outputs
 
