@@ -1,0 +1,43 @@
+{
+  "clientReference": "006000000000003AAA",
+  "orderDate": "2026-01-15",
+  "currency": "USD",
+  "customer": {
+    "sourceCustomerId": "001000000000001AAA",
+    "name": "Synthetic Demo Account",
+    "billingAddress": {
+      "street": "100 Demo Street",
+      "city": "San Francisco",
+      "state": "CA",
+      "postalCode": "94105",
+      "country": "USA"
+    }
+  },
+  "items": [
+    {
+      "lineNumber": 1,
+      "sku": "DEMO-01",
+      "description": "Synthetic Demo Product One",
+      "quantity": 2,
+      "unitPrice": 50,
+      "lineAmount": 100
+    },
+    {
+      "lineNumber": 2,
+      "sku": "DEMO-02",
+      "description": "Synthetic Demo Product Two",
+      "quantity": 1,
+      "unitPrice": 75,
+      "lineAmount": 75
+    },
+    {
+      "lineNumber": 3,
+      "sku": "DEMO-03",
+      "description": "Synthetic Demo Product Three",
+      "quantity": 2,
+      "unitPrice": 15,
+      "lineAmount": 30
+    }
+  ],
+  "totalAmount": 205
+}

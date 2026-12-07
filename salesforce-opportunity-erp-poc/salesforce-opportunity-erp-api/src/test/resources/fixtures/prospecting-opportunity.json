@@ -1,0 +1,60 @@
+[
+  {
+    "Id": "006000000000002AAA",
+    "StageName": "Prospecting",
+    "Amount": 125.02,
+    "CloseDate": "2026-01-15",
+    "CurrencyIsoCode": "USD",
+    "AccountId": "001000000000001AAA",
+    "ERP_Order_Number__c": null,
+    "Account": {
+      "Id": "001000000000001AAA",
+      "Name": "Synthetic Demo Account",
+      "BillingStreet": "100 Demo Street",
+      "BillingCity": "San Francisco",
+      "BillingState": "CA",
+      "BillingPostalCode": "94105",
+      "BillingCountry": "USA"
+    },
+    "OpportunityLineItems": {
+      "records": [
+        {
+          "Id": "00k000000000001AAA",
+          "Quantity": 2,
+          "UnitPrice": 10.005,
+          "SortOrder": 1,
+          "PricebookEntry": {
+            "Product2": {
+              "ProductCode": "DEMO-01",
+              "Name": "Synthetic Demo Product One"
+            }
+          }
+        },
+        {
+          "Id": "00k000000000002AAA",
+          "Quantity": 1,
+          "UnitPrice": 75.00,
+          "SortOrder": 1,
+          "PricebookEntry": {
+            "Product2": {
+              "ProductCode": "DEMO-02",
+              "Name": "Synthetic Demo Product Two"
+            }
+          }
+        },
+        {
+          "Id": "00k000000000003AAA",
+          "Quantity": 2,
+          "UnitPrice": 15.00,
+          "SortOrder": 3,
+          "PricebookEntry": {
+            "Product2": {
+              "ProductCode": "DEMO-03",
+              "Name": "Synthetic Demo Product Three"
+            }
+          }
+        }
+      ]
+    }
+  }
+]

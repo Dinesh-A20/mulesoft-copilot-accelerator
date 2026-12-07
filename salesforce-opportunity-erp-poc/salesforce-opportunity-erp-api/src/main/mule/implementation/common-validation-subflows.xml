@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+  <sub-flow name="validate-opportunity-for-order" doc:description="FR-08-FR-14 FR-43 DR-04-DR-07">
+    <ee:transform doc:name="Collect Opportunity business validation errors">
+      <ee:variables>
+        <ee:set-variable variableName="errorDetails"><![CDATA[%dw 2.0
+output application/java
+var opp = vars.opportunity
+var account = opp.Account default {}
+var relation = opp.OpportunityLineItems default []
+var lines = relation.records default relation
+var currencyCode = opp.CurrencyIsoCode default (p('salesforce.org.defaultCurrency') default null)
+---
+[
+  if (opp.StageName != "Closed Won") "Opportunity stage must be Closed Won." else null,
+  if (opp.AccountId == null or account.Id == null) "Opportunity must have an Account." else null,
+  if (isEmpty(account.Name default "")) "Account name is required." else null,
+  if (isEmpty(account.BillingStreet default "")) "Account billing street is required." else null,
+  if (isEmpty(account.BillingCity default "")) "Account billing city is required." else null,
+  if (isEmpty(account.BillingState default "")) "Account billing state is required." else null,
+  if (isEmpty(account.BillingPostalCode default "")) "Account billing postal code is required." else null,
+  if (isEmpty(account.BillingCountry default "")) "Account billing country is required." else null,
+  if (opp.Amount == null) "Opportunity Amount is required." else null,
+  if (isEmpty(lines default [])) "Opportunity must contain at least one line item." else null,
+  if (currencyCode != "USD") "Opportunity currency must be USD." else null
+] filter ($ != null)
+]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Reject invalid Opportunity and line-item data">
+      <when expression="#[sizeOf(vars.errorDetails) > 0]">
+        <raise-error type="APP:VALIDATION"
+                     description="The Opportunity failed business validation."/>
+      </when>
+      <otherwise>
+        <ee:transform doc:name="Collect line-item validation errors">
+          <ee:variables>
+            <ee:set-variable variableName="errorDetails"><![CDATA[%dw 2.0
+output application/java
+var relation = vars.opportunity.OpportunityLineItems default []
+var lines = relation.records default relation
+---
+flatten(lines map ((line) -> [
+  if (isEmpty(line.PricebookEntry.Product2.ProductCode default "")) "Every line item requires a nonblank ProductCode." else null,
+  if (isEmpty(line.PricebookEntry.Product2.Name default "")) "Every line item requires a product name." else null,
+  if ((line.Quantity default 0) <= 0) "Every line item quantity must be greater than zero." else null,
+  if ((line.UnitPrice default -1) < 0) "Every line item unit price must not be negative." else null
+])) filter ($ != null)
+]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <choice doc:name="Reject invalid Opportunity Products">
+          <when expression="#[sizeOf(vars.errorDetails) > 0]">
+            <raise-error type="APP:VALIDATION"
+                         description="One or more Opportunity Products failed validation."/>
+          </when>
+          <otherwise>
+            <choice doc:name="Prevent duplicate ERP order creation">
+              <when expression="#[not isEmpty(vars.opportunity.ERP_Order_Number__c default '')]">
+                <raise-error type="APP:CONFLICT"
+                             description="The Opportunity already has an ERP order number."/>
+              </when>
+            </choice>
+            <logger level="INFO"
+                    category="com.enterprise.salesforceopportunityerp"
+                    doc:name="Log Opportunity business validation success"
+                    message="#[write({
+                      eventName: 'opportunity-business-validation-completed',
+                      correlationId: vars.correlationId,
+                      applicationName: 'salesforce-opportunity-erp-api',
+                      environment: p('mule.env') default 'local',
+                      flowName: 'validate-opportunity-for-order',
+                      source: 'salesforce',
+                      opportunityId: vars.opportunityId,
+                      stage: vars.processingStage,
+                      outcome: 'VALID'
+                    }, 'application/json')]"/>
+          </otherwise>
+        </choice>
+      </otherwise>
+    </choice>
+  </sub-flow>
+
+  <sub-flow name="validate-erp-order-total" doc:description="FR-20 FR-43 DR-07">
+    <ee:transform doc:name="Compare rounded ERP total with Opportunity Amount">
+      <ee:variables>
+        <ee:set-variable variableName="errorDetails"><![CDATA[%dw 2.0
+output application/java
+var orderTotal = vars.erpOrderRequest.totalAmount as Number
+var opportunityAmount = vars.opportunity.Amount as Number
+var difference = abs(orderTotal - opportunityAmount)
+---
+if (difference > 0.01)
+  ["ERP line total differs from Opportunity Amount by more than USD 0.01."]
+else
+  []
+]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Reject an amount mismatch">
+      <when expression="#[sizeOf(vars.errorDetails) > 0]">
+        <raise-error type="APP:VALIDATION"
+                     description="ERP line total does not match the Opportunity Amount."/>
+      </when>
+    </choice>
+  </sub-flow>
+</mule>

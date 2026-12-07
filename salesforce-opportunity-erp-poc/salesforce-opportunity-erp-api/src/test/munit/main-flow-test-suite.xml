@@ -1,0 +1,1082 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:tls="http://www.mulesoft.org/schema/mule/tls"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/tls http://www.mulesoft.org/schema/mule/tls/current/mule-tls.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <tls:context name="munit-local-api-trust">
+    <tls:trust-store path="${ERP_TLS_TRUSTSTORE}"
+                     type="PKCS12"
+                     password="${ERP_TLS_TRUSTSTORE_PASSWORD}"/>
+  </tls:context>
+  <http:request-config name="munit-local-api-client">
+    <http:request-connection host="127.0.0.1"
+                             port="${http.listener.port}"
+                             protocol="HTTPS"
+                             tlsContext="munit-local-api-trust"/>
+  </http:request-config>
+  <munit:config name="main-flow-test-suite.xml"/>
+
+  <munit:test name="erp-order-request-rounding-and-order" description="AC-026 DR-05 DR-06 DR-07: verify two-decimal HALF_UP rounding and 1-based line order">
+    <munit:execution>
+      <set-variable variableName="opportunity"
+                    value="#[readUrl('classpath://fixtures/closed-won-opportunity.json', 'application/json')[0]]"/>
+      <flow-ref name="build-erp-order-request"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[payload.items[0].lineNumber]"
+                               is="#[MunitTools::equalTo(1)]"
+                               message="The first sorted line must use line number one."/>
+      <munit-tools:assert-that expression="#[payload.items[0].sku]"
+                               is="#[MunitTools::equalTo('DEMO-01')]"
+                               message="Tied sort orders must be broken by OpportunityLineItem.Id."/>
+      <munit-tools:assert-that expression="#[payload.items[0].unitPrice]"
+                               is="#[MunitTools::equalTo(10.01)]"
+                               message="Unit prices must use HALF_UP rounding to two decimals."/>
+      <munit-tools:assert-that expression="#[payload.items[0].lineAmount]"
+                               is="#[MunitTools::equalTo(20.02)]"
+                               message="Line amounts must use rounded unit prices and HALF_UP rounding."/>
+      <munit-tools:assert-that expression="#[payload.totalAmount]"
+                               is="#[MunitTools::equalTo(125.02)]"
+                               message="The order total must sum rounded line amounts."/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="opportunity-validation-address-empty-lines-currency" description="AC-005 AC-006 AC-008: reject incomplete Account, empty lines, and non-USD currency">
+    <munit:execution>
+      <set-variable variableName="opportunity"
+                    value="#[do {
+                      var opportunity = readUrl('classpath://fixtures/closed-won-opportunity.json', 'application/json')[0]
+                      ---
+                      opportunity ++ {
+                        CurrencyIsoCode: 'EUR',
+                        Account: opportunity.Account ++ {BillingCity: ''},
+                        OpportunityLineItems: {records: []}
+                      }
+                    }]"/>
+      <try doc:name="Capture expected invalid Opportunity data">
+        <flow-ref name="validate-opportunity-for-order"/>
+        <error-handler>
+          <on-error-continue type="APP:VALIDATION" logException="false">
+            <set-variable variableName="validationCaught"
+                          value="#[true]"
+                          doc:name="Record expected Opportunity validation failure"/>
+          </on-error-continue>
+        </error-handler>
+      </try>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[vars.validationCaught default false]"
+                               is="#[MunitTools::equalTo(true)]"
+                               message="Invalid Opportunity data must raise APP:VALIDATION."/>
+      <munit-tools:assert-that expression="#[vars.errorDetails contains 'Account billing city is required.']"
+                               is="#[MunitTools::equalTo(true)]"
+                               message="Missing billing city must be reported."/>
+      <munit-tools:assert-that expression="#[vars.errorDetails contains 'Opportunity must contain at least one line item.']"
+                               is="#[MunitTools::equalTo(true)]"
+                               message="An Opportunity without line items must be reported."/>
+      <munit-tools:assert-that expression="#[vars.errorDetails contains 'Opportunity currency must be USD.']"
+                               is="#[MunitTools::equalTo(true)]"
+                               message="A non-USD Opportunity must be reported."/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="opportunity-validation-invalid-line-fields" description="AC-007: reject blank product code, nonpositive quantity, and negative unit price">
+    <munit:execution>
+      <set-variable variableName="opportunity"
+                    value="#[do {
+                      var opportunity = readUrl('classpath://fixtures/closed-won-opportunity.json', 'application/json')[0]
+                      var lines = opportunity.OpportunityLineItems.records
+                      ---
+                      opportunity ++ {
+                        OpportunityLineItems: {
+                          records: lines map ((line, index) ->
+                            if (index == 0)
+                              line ++ {
+                                Quantity: 0,
+                                UnitPrice: -1,
+                                PricebookEntry: {
+                                  Product2: {ProductCode: '', Name: ''}
+                                }
+                              }
+                            else
+                              line
+                          )
+                        }
+                      }
+                    }]"/>
+      <try doc:name="Capture expected invalid line-item data">
+        <flow-ref name="validate-opportunity-for-order"/>
+        <error-handler>
+          <on-error-continue type="APP:VALIDATION" logException="false">
+            <set-variable variableName="validationCaught"
+                          value="#[true]"
+                          doc:name="Record expected line-item validation failure"/>
+          </on-error-continue>
+        </error-handler>
+      </try>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[vars.validationCaught default false]"
+                               is="#[MunitTools::equalTo(true)]"
+                               message="Invalid line fields must raise APP:VALIDATION."/>
+      <munit-tools:assert-that expression="#[vars.errorDetails contains 'Every line item requires a nonblank ProductCode.']"
+                               is="#[MunitTools::equalTo(true)]"
+                               message="A blank ProductCode must be reported."/>
+      <munit-tools:assert-that expression="#[vars.errorDetails contains 'Every line item requires a product name.']"
+                               is="#[MunitTools::equalTo(true)]"
+                               message="A missing product name must be reported."/>
+      <munit-tools:assert-that expression="#[vars.errorDetails contains 'Every line item quantity must be greater than zero.']"
+                               is="#[MunitTools::equalTo(true)]"
+                               message="A nonpositive quantity must be reported."/>
+      <munit-tools:assert-that expression="#[vars.errorDetails contains 'Every line item unit price must not be negative.']"
+                               is="#[MunitTools::equalTo(true)]"
+                               message="A negative unit price must be reported."/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="salesforce-opportunity-api-success" description="AC-001 AC-015: exercise the HTTPS listener, APIKit route, orchestration, and success response">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="salesforce-opportunity-erp-api-main"/>
+      <munit:enable-flow-source value="post:\api\v1\sales-orders\from-opportunity:salesforce-opportunity-erp-api-config"/>
+    </munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:mock-when processor="salesforce:query">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Query Salesforce Opportunity and Products']"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:variables>
+            <munit-tools:variable key="opportunityQueryResult"
+                                  value="#[
+                                    readUrl('classpath://fixtures/closed-won-opportunity.json', 'application/json')
+                                      map ((opportunity) -> opportunity ++ {Amount: 125.03})
+                                  ]"/>
+          </munit-tools:variables>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Create ERP sales order']"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:payload value="#[write({
+            orderNumber: 'ERP-006000000000001AAA',
+            clientReference: '006000000000001AAA',
+            status: 'CREATED',
+            createdAt: '2026-01-15T12:00:00Z'
+          }, 'application/json') as Binary]"
+                               mediaType="application/json"/>
+          <munit-tools:attributes value="#[{statusCode: 201, headers: {}}]"/>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="salesforce:update">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Write ERP outcome to Salesforce Opportunity']"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:variables>
+            <munit-tools:variable key="salesforceUpdateResult"
+                                  value="#[[{success: true, id: '006000000000001AAA'}]]"/>
+          </munit-tools:variables>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <http:request config-ref="munit-local-api-client"
+                    method="POST"
+                    path="/api/v1/sales-orders/from-opportunity"
+                    doc:name="Call Opportunity order API over HTTPS">
+        <http:body><![CDATA[#[output application/java --- write({opportunityId: '006000000000001AAA'}, 'application/json') as Binary]]]></http:body>
+        <http:headers><![CDATA[#[{
+          'Content-Type': 'application/json',
+          'client_id': p('secure::api.client-id'),
+          'client_secret': p('secure::api.client-secret'),
+          'X-Correlation-ID': 'munit-opportunity-success'
+        }]]]></http:headers>
+        <http:response-validator>
+          <http:success-status-code-validator values="200..599"/>
+        </http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]"
+                               is="#[MunitTools::equalTo(201)]"
+                               message="The API must return HTTP 201."/>
+      <munit-tools:assert-that expression="#[payload.status]"
+                               is="#[MunitTools::equalTo('Created')]"
+                               message="The response must report the created order."/>
+      <munit-tools:assert-that expression="#[payload.correlationId]"
+                               is="#[MunitTools::equalTo('munit-opportunity-success')]"
+                               message="The correlation ID must be returned unchanged."/>
+      <munit-tools:assert-that expression="#[attributes.headers.'X-Correlation-ID']"
+                               is="#[MunitTools::equalTo('munit-opportunity-success')]"
+                               message="The correlation ID must be returned in the response header."/>
+      <munit-tools:assert-that expression="#[payload.erpOrderNumber]"
+                               is="#[MunitTools::equalTo('ERP-006000000000001AAA')]"
+                               message="The ERP order number must be returned."/>
+      <munit-tools:verify-call processor="http:request" times="1">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Create ERP sales order']"/>
+        </munit-tools:with-attributes>
+      </munit-tools:verify-call>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="salesforce-opportunity-api-business-validation" description="AC-004: reject an ineligible Opportunity before the ERP call">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="salesforce-opportunity-erp-api-main"/>
+      <munit:enable-flow-source value="post:\api\v1\sales-orders\from-opportunity:salesforce-opportunity-erp-api-config"/>
+    </munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:mock-when processor="salesforce:query">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Query Salesforce Opportunity and Products']"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:variables>
+            <munit-tools:variable key="opportunityQueryResult"
+                                  value="#[readUrl('classpath://fixtures/prospecting-opportunity.json', 'application/json')]"/>
+          </munit-tools:variables>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <http:request config-ref="munit-local-api-client"
+                    method="POST"
+                    path="/api/v1/sales-orders/from-opportunity"
+                    doc:name="Call Opportunity order API with a non-won record">
+        <http:body><![CDATA[#[output application/java --- write({opportunityId: '006000000000002AAA'}, 'application/json') as Binary]]]></http:body>
+        <http:headers><![CDATA[#[{
+          'Content-Type': 'application/json',
+          'client_id': p('secure::api.client-id'),
+          'client_secret': p('secure::api.client-secret')
+        }]]]></http:headers>
+        <http:response-validator>
+          <http:success-status-code-validator values="200..599"/>
+        </http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]"
+                               is="#[MunitTools::equalTo(422)]"
+                               message="Business validation must return HTTP 422."/>
+      <munit-tools:assert-that expression="#[payload.errorCode]"
+                               is="#[MunitTools::equalTo('BUSINESS_VALIDATION_ERROR')]"
+                               message="The API must return a stable business validation code."/>
+      <munit-tools:assert-that expression="#[payload.correlationId]"
+                               is="#[MunitTools::equalTo(attributes.headers.'X-Correlation-ID')]"
+                               message="A generated correlation ID must match the response header."/>
+      <munit-tools:assert-that expression="#[isEmpty(payload.correlationId)]"
+                               is="#[MunitTools::equalTo(false)]"
+                               message="The API must generate a correlation ID when none is supplied."/>
+      <munit-tools:verify-call processor="http:request" times="0">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Create ERP sales order']"/>
+        </munit-tools:with-attributes>
+      </munit-tools:verify-call>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="salesforce-opportunity-api-query-connectivity-failure" description="AC-032: Salesforce connectivity failure returns a safe 502 before ERP">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="salesforce-opportunity-erp-api-main"/>
+      <munit:enable-flow-source value="post:\api\v1\sales-orders\from-opportunity:salesforce-opportunity-erp-api-config"/>
+    </munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:mock-when processor="salesforce:query">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Query Salesforce Opportunity and Products']"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:error typeId="SALESFORCE:CONNECTIVITY"/>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <http:request config-ref="munit-local-api-client"
+                    method="POST"
+                    path="/api/v1/sales-orders/from-opportunity"
+                    doc:name="Call Opportunity order API when Salesforce is unavailable">
+        <http:body><![CDATA[#[output application/java --- write({opportunityId: '006000000000001AAA'}, 'application/json') as Binary]]]></http:body>
+        <http:headers><![CDATA[#[{
+          'Content-Type': 'application/json',
+          'client_id': p('secure::api.client-id'),
+          'client_secret': p('secure::api.client-secret'),
+          'X-Correlation-ID': 'munit-salesforce-unavailable'
+        }]]]></http:headers>
+        <http:response-validator>
+          <http:success-status-code-validator values="200..599"/>
+        </http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]"
+                               is="#[MunitTools::equalTo(502)]"
+                               message="Salesforce connectivity failure must return HTTP 502."/>
+      <munit-tools:assert-that expression="#[payload.errorCode]"
+                               is="#[MunitTools::equalTo('SALESFORCE_UNAVAILABLE')]"
+                               message="The Salesforce error must use the stable public code."/>
+      <munit-tools:assert-that expression="#[payload.correlationId]"
+                               is="#[MunitTools::equalTo('munit-salesforce-unavailable')]"
+                               message="The safe error must retain the correlation ID."/>
+      <munit-tools:assert-that expression="#[payload.message]"
+                               is="#[MunitTools::equalTo('Salesforce could not complete the request.')]"
+                               message="The public message must not expose connector details."/>
+      <munit-tools:verify-call processor="http:request" times="0">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Create ERP sales order']"/>
+        </munit-tools:with-attributes>
+      </munit-tools:verify-call>
+      <munit-tools:verify-call processor="salesforce:update" times="0"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="salesforce-opportunity-api-erp-timeout" description="AC-013: map an ERP timeout to the public 504 response">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="salesforce-opportunity-erp-api-main"/>
+      <munit:enable-flow-source value="post:\api\v1\sales-orders\from-opportunity:salesforce-opportunity-erp-api-config"/>
+    </munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:mock-when processor="salesforce:query">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Query Salesforce Opportunity and Products']"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:variables>
+            <munit-tools:variable key="opportunityQueryResult"
+                                  value="#[readUrl('classpath://fixtures/closed-won-opportunity.json', 'application/json')]"/>
+          </munit-tools:variables>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Create ERP sales order']"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:payload value="#[write({errorCode: 'ERP_TIMEOUT', message: 'Simulated timeout'}, 'application/json') as Binary]"
+                               mediaType="application/json"/>
+          <munit-tools:attributes value="#[{statusCode: 504, headers: {}}]"/>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <http:request config-ref="munit-local-api-client"
+                    method="POST"
+                    path="/api/v1/sales-orders/from-opportunity"
+                    doc:name="Call Opportunity order API for ERP timeout">
+        <http:body><![CDATA[#[output application/java --- write({opportunityId: '006000000000001AAA'}, 'application/json') as Binary]]]></http:body>
+        <http:headers><![CDATA[#[{
+          'Content-Type': 'application/json',
+          'client_id': p('secure::api.client-id'),
+          'client_secret': p('secure::api.client-secret'),
+          'X-Correlation-ID': 'munit-erp-timeout'
+        }]]]></http:headers>
+        <http:response-validator>
+          <http:success-status-code-validator values="200..599"/>
+        </http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]"
+                               is="#[MunitTools::equalTo(504)]"
+                               message="An ERP timeout must return HTTP 504."/>
+      <munit-tools:assert-that expression="#[payload.errorCode]"
+                               is="#[MunitTools::equalTo('ERP_TIMEOUT')]"
+                               message="An ERP timeout must use the stable public error code."/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="salesforce-opportunity-api-erp-connectivity-failure" description="AC-013: an ERP connection failure returns 504 without retrying">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="salesforce-opportunity-erp-api-main"/>
+      <munit:enable-flow-source value="post:\api\v1\sales-orders\from-opportunity:salesforce-opportunity-erp-api-config"/>
+    </munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:mock-when processor="salesforce:query">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Query Salesforce Opportunity and Products']"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:variables>
+            <munit-tools:variable key="opportunityQueryResult"
+                                  value="#[readUrl('classpath://fixtures/closed-won-opportunity.json', 'application/json')]"/>
+          </munit-tools:variables>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Create ERP sales order']"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:error typeId="HTTP:CONNECTIVITY"/>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <http:request config-ref="munit-local-api-client"
+                    method="POST"
+                    path="/api/v1/sales-orders/from-opportunity"
+                    doc:name="Call Opportunity order API when ERP is unreachable">
+        <http:body><![CDATA[#[output application/java --- write({opportunityId: '006000000000001AAA'}, 'application/json') as Binary]]]></http:body>
+        <http:headers><![CDATA[#[{
+          'Content-Type': 'application/json',
+          'client_id': p('secure::api.client-id'),
+          'client_secret': p('secure::api.client-secret')
+        }]]]></http:headers>
+        <http:response-validator>
+          <http:success-status-code-validator values="200..599"/>
+        </http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]"
+                               is="#[MunitTools::equalTo(504)]"
+                               message="An ERP connectivity failure must return HTTP 504."/>
+      <munit-tools:assert-that expression="#[payload.errorCode]"
+                               is="#[MunitTools::equalTo('ERP_TIMEOUT')]"
+                               message="An ERP connectivity failure must use the stable public error code."/>
+      <munit-tools:verify-call processor="http:request" times="1">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Create ERP sales order']"/>
+        </munit-tools:with-attributes>
+      </munit-tools:verify-call>
+      <munit-tools:verify-call processor="salesforce:update" times="0"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="salesforce-opportunity-api-reconciliation-required" description="AC-014: report reconciliation when Salesforce writeback fails after ERP success">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="salesforce-opportunity-erp-api-main"/>
+      <munit:enable-flow-source value="post:\api\v1\sales-orders\from-opportunity:salesforce-opportunity-erp-api-config"/>
+    </munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:mock-when processor="salesforce:query">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Query Salesforce Opportunity and Products']"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:variables>
+            <munit-tools:variable key="opportunityQueryResult"
+                                  value="#[readUrl('classpath://fixtures/closed-won-opportunity.json', 'application/json')]"/>
+          </munit-tools:variables>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Create ERP sales order']"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:payload value="#[write({
+            orderNumber: 'ERP-006000000000001AAA',
+            clientReference: '006000000000001AAA',
+            status: 'CREATED',
+            createdAt: '2026-01-15T12:00:00Z'
+          }, 'application/json') as Binary]"
+                               mediaType="application/json"/>
+          <munit-tools:attributes value="#[{statusCode: 201, headers: {}}]"/>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="salesforce:update">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Write ERP outcome to Salesforce Opportunity']"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:variables>
+            <munit-tools:variable key="salesforceUpdateResult"
+                                  value="#[[{success: false, id: '006000000000001AAA'}]]"/>
+          </munit-tools:variables>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <http:request config-ref="munit-local-api-client"
+                    method="POST"
+                    path="/api/v1/sales-orders/from-opportunity"
+                    doc:name="Call Opportunity order API for Salesforce reconciliation">
+        <http:body><![CDATA[#[output application/java --- write({opportunityId: '006000000000001AAA'}, 'application/json') as Binary]]]></http:body>
+        <http:headers><![CDATA[#[{
+          'Content-Type': 'application/json',
+          'client_id': p('secure::api.client-id'),
+          'client_secret': p('secure::api.client-secret'),
+          'X-Correlation-ID': 'munit-reconciliation-required'
+        }]]]></http:headers>
+        <http:response-validator>
+          <http:success-status-code-validator values="200..599"/>
+        </http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]"
+                               is="#[MunitTools::equalTo(502)]"
+                               message="A failed Salesforce writeback after ERP success must return HTTP 502."/>
+      <munit-tools:assert-that expression="#[payload.errorCode]"
+                               is="#[MunitTools::equalTo('RECONCILIATION_REQUIRED')]"
+                               message="The API must require reconciliation after ERP success."/>
+      <munit-tools:assert-that expression="#[payload.opportunityId]"
+                               is="#[MunitTools::equalTo('006000000000001AAA')]"
+                               message="The reconciliation response must identify the Opportunity."/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="salesforce-opportunity-api-writeback-connectivity-failure" description="AC-014: Salesforce connector failure after ERP success requires reconciliation">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="salesforce-opportunity-erp-api-main"/>
+      <munit:enable-flow-source value="post:\api\v1\sales-orders\from-opportunity:salesforce-opportunity-erp-api-config"/>
+    </munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:mock-when processor="salesforce:query">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Query Salesforce Opportunity and Products']"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:variables>
+            <munit-tools:variable key="opportunityQueryResult"
+                                  value="#[readUrl('classpath://fixtures/closed-won-opportunity.json', 'application/json')]"/>
+          </munit-tools:variables>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Create ERP sales order']"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:payload value="#[write({
+            orderNumber: 'ERP-006000000000001AAA',
+            clientReference: '006000000000001AAA',
+            status: 'CREATED',
+            createdAt: '2026-01-15T12:00:00Z'
+          }, 'application/json') as Binary]" mediaType="application/json"/>
+          <munit-tools:attributes value="#[{statusCode: 201, headers: {}}]"/>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="salesforce:update">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Write ERP outcome to Salesforce Opportunity']"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:error typeId="SALESFORCE:CONNECTIVITY"/>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <http:request config-ref="munit-local-api-client"
+                    method="POST"
+                    path="/api/v1/sales-orders/from-opportunity"
+                    doc:name="Call Opportunity order API when Salesforce writeback is unavailable">
+        <http:body><![CDATA[#[output application/java --- write({opportunityId: '006000000000001AAA'}, 'application/json') as Binary]]]></http:body>
+        <http:headers><![CDATA[#[{
+          'Content-Type': 'application/json',
+          'client_id': p('secure::api.client-id'),
+          'client_secret': p('secure::api.client-secret'),
+          'X-Correlation-ID': 'munit-writeback-unavailable'
+        }]]]></http:headers>
+        <http:response-validator>
+          <http:success-status-code-validator values="200..599"/>
+        </http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]"
+                               is="#[MunitTools::equalTo(502)]"
+                               message="A Salesforce connector failure after ERP success must return HTTP 502."/>
+      <munit-tools:assert-that expression="#[payload.errorCode]"
+                               is="#[MunitTools::equalTo('RECONCILIATION_REQUIRED')]"
+                               message="The API must require reconciliation after ERP success."/>
+      <munit-tools:assert-that expression="#[payload.opportunityId]"
+                               is="#[MunitTools::equalTo('006000000000001AAA')]"
+                               message="The reconciliation response must identify the Opportunity."/>
+      <munit-tools:assert-that expression="#[payload.correlationId]"
+                               is="#[MunitTools::equalTo('munit-writeback-unavailable')]"
+                               message="The reconciliation response must retain the correlation ID."/>
+      <munit-tools:verify-call processor="http:request" times="1">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Create ERP sales order']"/>
+        </munit-tools:with-attributes>
+      </munit-tools:verify-call>
+      <munit-tools:verify-call processor="salesforce:update" times="1"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="salesforce-opportunity-api-invalid-erp-response" description="AC-031: reject malformed ERP success before Salesforce writeback">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="salesforce-opportunity-erp-api-main"/>
+      <munit:enable-flow-source value="post:\api\v1\sales-orders\from-opportunity:salesforce-opportunity-erp-api-config"/>
+    </munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:mock-when processor="salesforce:query">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Query Salesforce Opportunity and Products']"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:variables>
+            <munit-tools:variable key="opportunityQueryResult"
+                                  value="#[readUrl('classpath://fixtures/closed-won-opportunity.json', 'application/json')]"/>
+          </munit-tools:variables>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Create ERP sales order']"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:payload value="#[write({
+            clientReference: '006000000000001AAA',
+            status: 'CREATED',
+            createdAt: '2026-01-15T12:00:00Z'
+          }, 'application/json') as Binary]"
+                               mediaType="application/json"/>
+          <munit-tools:attributes value="#[{statusCode: 201, headers: {}}]"/>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="salesforce:update">
+        <munit-tools:then-return>
+          <munit-tools:variables>
+            <munit-tools:variable key="salesforceUpdateResult" value="#[[{success: true}]]"/>
+          </munit-tools:variables>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <http:request config-ref="munit-local-api-client"
+                    method="POST"
+                    path="/api/v1/sales-orders/from-opportunity"
+                    doc:name="Call Opportunity order API for malformed ERP response">
+        <http:body><![CDATA[#[output application/java --- write({opportunityId: '006000000000001AAA'}, 'application/json') as Binary]]]></http:body>
+        <http:headers><![CDATA[#[{
+          'Content-Type': 'application/json',
+          'client_id': p('secure::api.client-id'),
+          'client_secret': p('secure::api.client-secret'),
+          'X-Correlation-ID': 'munit-invalid-erp-response'
+        }]]]></http:headers>
+        <http:response-validator>
+          <http:success-status-code-validator values="200..599"/>
+        </http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]"
+                               is="#[MunitTools::equalTo(502)]"
+                               message="A malformed ERP success must return HTTP 502."/>
+      <munit-tools:assert-that expression="#[payload.errorCode]"
+                               is="#[MunitTools::equalTo('ERP_INVALID_RESPONSE')]"
+                               message="A malformed ERP success must use ERP_INVALID_RESPONSE."/>
+      <munit-tools:verify-call processor="salesforce:update" times="0">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Write ERP outcome to Salesforce Opportunity']"/>
+        </munit-tools:with-attributes>
+      </munit-tools:verify-call>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="salesforce-opportunity-api-invalid-client" description="AC-022: reject invalid client credentials before Salesforce access">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="salesforce-opportunity-erp-api-main"/>
+      <munit:enable-flow-source value="post:\api\v1\sales-orders\from-opportunity:salesforce-opportunity-erp-api-config"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="munit-local-api-client"
+                    method="POST"
+                    path="/api/v1/sales-orders/from-opportunity"
+                    doc:name="Call Opportunity order API without client credentials">
+        <http:body><![CDATA[#[output application/java --- write({opportunityId: '006000000000001AAA'}, 'application/json') as Binary]]]></http:body>
+        <http:headers><![CDATA[#[{'Content-Type': 'application/json'}]]]></http:headers>
+        <http:response-validator>
+          <http:success-status-code-validator values="200..599"/>
+        </http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]"
+                               is="#[MunitTools::equalTo(401)]"
+                               message="Missing client credentials must return HTTP 401."/>
+      <munit-tools:assert-that expression="#[payload.errorCode]"
+                               is="#[MunitTools::equalTo('INVALID_CLIENT_CREDENTIALS')]"
+                               message="The API must not expose credential details."/>
+      <munit-tools:verify-call processor="salesforce:query" times="0"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="salesforce-opportunity-api-not-found" description="AC-003: return 404 and do not call ERP when Salesforce returns no record">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="salesforce-opportunity-erp-api-main"/>
+      <munit:enable-flow-source value="post:\api\v1\sales-orders\from-opportunity:salesforce-opportunity-erp-api-config"/>
+    </munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:mock-when processor="salesforce:query">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Query Salesforce Opportunity and Products']"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:variables>
+            <munit-tools:variable key="opportunityQueryResult" value="#[[]]"/>
+          </munit-tools:variables>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <http:request config-ref="munit-local-api-client"
+                    method="POST"
+                    path="/api/v1/sales-orders/from-opportunity"
+                    doc:name="Call Opportunity order API for an unknown Opportunity">
+        <http:body><![CDATA[#[output application/java --- write({opportunityId: '006000000000018AAA'}, 'application/json') as Binary]]]></http:body>
+        <http:headers><![CDATA[#[{
+          'Content-Type': 'application/json',
+          'client_id': p('secure::api.client-id'),
+          'client_secret': p('secure::api.client-secret')
+        }]]]></http:headers>
+        <http:response-validator>
+          <http:success-status-code-validator values="200..599"/>
+        </http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]"
+                               is="#[MunitTools::equalTo(404)]"
+                               message="An unknown Opportunity must return HTTP 404."/>
+      <munit-tools:assert-that expression="#[payload.errorCode]"
+                               is="#[MunitTools::equalTo('OPPORTUNITY_NOT_FOUND')]"
+                               message="The API must return the safe not-found error code."/>
+      <munit-tools:verify-call processor="http:request" times="0">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Create ERP sales order']"/>
+        </munit-tools:with-attributes>
+      </munit-tools:verify-call>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="salesforce-opportunity-api-already-synchronized" description="AC-009: reject an Opportunity that already has an ERP order">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="salesforce-opportunity-erp-api-main"/>
+      <munit:enable-flow-source value="post:\api\v1\sales-orders\from-opportunity:salesforce-opportunity-erp-api-config"/>
+    </munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:mock-when processor="salesforce:query">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Query Salesforce Opportunity and Products']"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:variables>
+            <munit-tools:variable key="opportunityQueryResult"
+                                  value="#[
+                                    readUrl('classpath://fixtures/closed-won-opportunity.json', 'application/json')
+                                      map ((opportunity) -> opportunity ++ {ERP_Order_Number__c: 'ERP-EXISTING'})
+                                  ]"/>
+          </munit-tools:variables>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <http:request config-ref="munit-local-api-client"
+                    method="POST"
+                    path="/api/v1/sales-orders/from-opportunity"
+                    doc:name="Call Opportunity order API for a synchronized Opportunity">
+        <http:body><![CDATA[#[output application/java --- write({opportunityId: '006000000000001AAA'}, 'application/json') as Binary]]]></http:body>
+        <http:headers><![CDATA[#[{
+          'Content-Type': 'application/json',
+          'client_id': p('secure::api.client-id'),
+          'client_secret': p('secure::api.client-secret')
+        }]]]></http:headers>
+        <http:response-validator>
+          <http:success-status-code-validator values="200..599"/>
+        </http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]"
+                               is="#[MunitTools::equalTo(409)]"
+                               message="An existing ERP order must return HTTP 409."/>
+      <munit-tools:assert-that expression="#[payload.errorCode]"
+                               is="#[MunitTools::equalTo('ALREADY_SYNCHRONIZED')]"
+                               message="The API must report that the Opportunity is already synchronized."/>
+      <munit-tools:verify-call processor="http:request" times="0">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Create ERP sales order']"/>
+        </munit-tools:with-attributes>
+      </munit-tools:verify-call>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="salesforce-opportunity-api-total-mismatch" description="AC-008: reject an amount variance greater than USD 0.01 before ERP">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="salesforce-opportunity-erp-api-main"/>
+      <munit:enable-flow-source value="post:\api\v1\sales-orders\from-opportunity:salesforce-opportunity-erp-api-config"/>
+    </munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:mock-when processor="salesforce:query">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Query Salesforce Opportunity and Products']"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:variables>
+            <munit-tools:variable key="opportunityQueryResult"
+                                  value="#[
+                                    readUrl('classpath://fixtures/closed-won-opportunity.json', 'application/json')
+                                      map ((opportunity) -> opportunity ++ {Amount: 125.04})
+                                  ]"/>
+          </munit-tools:variables>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <http:request config-ref="munit-local-api-client"
+                    method="POST"
+                    path="/api/v1/sales-orders/from-opportunity"
+                    doc:name="Call Opportunity order API for a total mismatch">
+        <http:body><![CDATA[#[output application/java --- write({opportunityId: '006000000000001AAA'}, 'application/json') as Binary]]]></http:body>
+        <http:headers><![CDATA[#[{
+          'Content-Type': 'application/json',
+          'client_id': p('secure::api.client-id'),
+          'client_secret': p('secure::api.client-secret')
+        }]]]></http:headers>
+        <http:response-validator>
+          <http:success-status-code-validator values="200..599"/>
+        </http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]"
+                               is="#[MunitTools::equalTo(422)]"
+                               message="A variance greater than USD 0.01 must return HTTP 422."/>
+      <munit-tools:verify-call processor="http:request" times="0">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Create ERP sales order']"/>
+        </munit-tools:with-attributes>
+      </munit-tools:verify-call>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="salesforce-opportunity-api-missing-id" description="AC-002: reject a missing Opportunity ID before Salesforce access">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="salesforce-opportunity-erp-api-main"/>
+      <munit:enable-flow-source value="post:\api\v1\sales-orders\from-opportunity:salesforce-opportunity-erp-api-config"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="munit-local-api-client"
+                    method="POST"
+                    path="/api/v1/sales-orders/from-opportunity"
+                    doc:name="Call Opportunity order API without an Opportunity ID">
+        <http:body><![CDATA[#[output application/java --- write({}, 'application/json') as Binary]]]></http:body>
+        <http:headers><![CDATA[#[{
+          'Content-Type': 'application/json',
+          'client_id': p('secure::api.client-id'),
+          'client_secret': p('secure::api.client-secret')
+        }]]]></http:headers>
+        <http:response-validator>
+          <http:success-status-code-validator values="200..599"/>
+        </http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]"
+                               is="#[MunitTools::equalTo(400)]"
+                               message="A missing Opportunity ID must return HTTP 400."/>
+      <munit-tools:verify-call processor="salesforce:query" times="0"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="salesforce-opportunity-api-payload-too-large" description="AC-021: return 413 before Salesforce access for a body larger than 64 KiB">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="salesforce-opportunity-erp-api-main"/>
+      <munit:enable-flow-source value="post:\api\v1\sales-orders\from-opportunity:salesforce-opportunity-erp-api-config"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="munit-local-api-client"
+                    method="POST"
+                    path="/api/v1/sales-orders/from-opportunity"
+                    doc:name="Call Opportunity order API with an oversized body">
+        <http:body><![CDATA[#[output application/java --- write({
+          opportunityId: '006000000000001AAA',
+          padding: ((1 to 70000) map ((index) -> 'x')) joinBy ''
+        }, 'application/json') as Binary]]]></http:body>
+        <http:headers><![CDATA[#[{
+          'Content-Type': 'application/json',
+          'client_id': p('secure::api.client-id'),
+          'client_secret': p('secure::api.client-secret')
+        }]]]></http:headers>
+        <http:response-validator>
+          <http:success-status-code-validator values="200..599"/>
+        </http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]"
+                               is="#[MunitTools::equalTo(413)]"
+                               message="An oversized body must return HTTP 413."/>
+      <munit-tools:assert-that expression="#[payload.errorCode]"
+                               is="#[MunitTools::equalTo('PAYLOAD_TOO_LARGE')]"
+                               message="An oversized body must use the stable error code."/>
+      <munit-tools:verify-call processor="salesforce:query" times="0"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="salesforce-opportunity-api-erp-validation-error" description="AC-010: map ERP HTTP 400 to API HTTP 422">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="salesforce-opportunity-erp-api-main"/>
+      <munit:enable-flow-source value="post:\api\v1\sales-orders\from-opportunity:salesforce-opportunity-erp-api-config"/>
+    </munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:mock-when processor="salesforce:query">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Query Salesforce Opportunity and Products']"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:variables>
+            <munit-tools:variable key="opportunityQueryResult"
+                                  value="#[readUrl('classpath://fixtures/closed-won-opportunity.json', 'application/json')]"/>
+          </munit-tools:variables>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Create ERP sales order']"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:payload value="#[write({errorCode: 'ERP_VALIDATION_ERROR', message: 'Rejected'}, 'application/json') as Binary]"
+                               mediaType="application/json"/>
+          <munit-tools:attributes value="#[{statusCode: 400, headers: {}}]"/>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <http:request config-ref="munit-local-api-client"
+                    method="POST"
+                    path="/api/v1/sales-orders/from-opportunity"
+                    doc:name="Call Opportunity order API for ERP validation">
+        <http:body><![CDATA[#[output application/java --- write({opportunityId: '006000000000001AAA'}, 'application/json') as Binary]]]></http:body>
+        <http:headers><![CDATA[#[{
+          'Content-Type': 'application/json',
+          'client_id': p('secure::api.client-id'),
+          'client_secret': p('secure::api.client-secret')
+        }]]]></http:headers>
+        <http:response-validator>
+          <http:success-status-code-validator values="200..599"/>
+        </http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]"
+                               is="#[MunitTools::equalTo(422)]"
+                               message="ERP HTTP 400 must map to API HTTP 422."/>
+      <munit-tools:assert-that expression="#[payload.errorCode]"
+                               is="#[MunitTools::equalTo('ERP_VALIDATION_ERROR')]"
+                               message="ERP validation errors must use the stable public code."/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="salesforce-opportunity-api-erp-duplicate" description="AC-011: map ERP HTTP 409 to API HTTP 409">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="salesforce-opportunity-erp-api-main"/>
+      <munit:enable-flow-source value="post:\api\v1\sales-orders\from-opportunity:salesforce-opportunity-erp-api-config"/>
+    </munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:mock-when processor="salesforce:query">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Query Salesforce Opportunity and Products']"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:variables>
+            <munit-tools:variable key="opportunityQueryResult"
+                                  value="#[readUrl('classpath://fixtures/closed-won-opportunity.json', 'application/json')]"/>
+          </munit-tools:variables>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Create ERP sales order']"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:payload value="#[write({errorCode: 'ERP_DUPLICATE_ORDER', message: 'Duplicate'}, 'application/json') as Binary]"
+                               mediaType="application/json"/>
+          <munit-tools:attributes value="#[{statusCode: 409, headers: {}}]"/>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <http:request config-ref="munit-local-api-client"
+                    method="POST"
+                    path="/api/v1/sales-orders/from-opportunity"
+                    doc:name="Call Opportunity order API for ERP duplicate">
+        <http:body><![CDATA[#[output application/java --- write({opportunityId: '006000000000001AAA'}, 'application/json') as Binary]]]></http:body>
+        <http:headers><![CDATA[#[{
+          'Content-Type': 'application/json',
+          'client_id': p('secure::api.client-id'),
+          'client_secret': p('secure::api.client-secret')
+        }]]]></http:headers>
+        <http:response-validator>
+          <http:success-status-code-validator values="200..599"/>
+        </http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]"
+                               is="#[MunitTools::equalTo(409)]"
+                               message="ERP HTTP 409 must remain HTTP 409."/>
+      <munit-tools:assert-that expression="#[payload.errorCode]"
+                               is="#[MunitTools::equalTo('ERP_DUPLICATE_ORDER')]"
+                               message="ERP duplicate responses must use the stable public code."/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="salesforce-opportunity-api-erp-unavailable" description="AC-012: map ERP HTTP 500 to API HTTP 502">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="salesforce-opportunity-erp-api-main"/>
+      <munit:enable-flow-source value="post:\api\v1\sales-orders\from-opportunity:salesforce-opportunity-erp-api-config"/>
+    </munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:mock-when processor="salesforce:query">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Query Salesforce Opportunity and Products']"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:variables>
+            <munit-tools:variable key="opportunityQueryResult"
+                                  value="#[readUrl('classpath://fixtures/closed-won-opportunity.json', 'application/json')]"/>
+          </munit-tools:variables>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Create ERP sales order']"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:payload value="#[write({errorCode: 'ERP_UNAVAILABLE', message: 'Unavailable'}, 'application/json') as Binary]"
+                               mediaType="application/json"/>
+          <munit-tools:attributes value="#[{statusCode: 500, headers: {}}]"/>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <http:request config-ref="munit-local-api-client"
+                    method="POST"
+                    path="/api/v1/sales-orders/from-opportunity"
+                    doc:name="Call Opportunity order API for ERP server error">
+        <http:body><![CDATA[#[output application/java --- write({opportunityId: '006000000000001AAA'}, 'application/json') as Binary]]]></http:body>
+        <http:headers><![CDATA[#[{
+          'Content-Type': 'application/json',
+          'client_id': p('secure::api.client-id'),
+          'client_secret': p('secure::api.client-secret')
+        }]]]></http:headers>
+        <http:response-validator>
+          <http:success-status-code-validator values="200..599"/>
+        </http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]"
+                               is="#[MunitTools::equalTo(502)]"
+                               message="ERP HTTP 500 must map to API HTTP 502."/>
+      <munit-tools:assert-that expression="#[payload.errorCode]"
+                               is="#[MunitTools::equalTo('ERP_UNAVAILABLE')]"
+                               message="ERP server errors must use the stable public code."/>
+    </munit:validation>
+  </munit:test>
+</mule>

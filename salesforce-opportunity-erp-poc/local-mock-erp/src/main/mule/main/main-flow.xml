@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+  <flow name="mock-erp-orders-main" doc:description="FR-35-FR-38 FR-41 NFR-04">
+    <http:listener config-ref="mock-erp-listener-config"
+                   path="/api/v1/orders"
+                   allowedMethods="POST"
+                   doc:name="Accept local mock ERP sales orders">
+      <http:response statusCode="#[vars.httpStatus default 201]">
+        <http:headers><![CDATA[#[{
+          "Content-Type": "application/json",
+          "X-Correlation-ID": vars.correlationId default "unknown",
+          "Cache-Control": "no-store"
+        }]]]></http:headers>
+      </http:response>
+      <http:error-response statusCode="#[vars.httpStatus default 500]">
+        <http:body>#[payload]</http:body>
+        <http:headers><![CDATA[#[{
+          "Content-Type": "application/json",
+          "X-Correlation-ID": vars.correlationId default "unknown",
+          "Cache-Control": "no-store"
+        }]]]></http:headers>
+      </http:error-response>
+    </http:listener>
+    <set-variable variableName="startedAtMs"
+                  value="#[now() as Number {unit: 'milliseconds'}]"
+                  doc:name="Record mock ERP request start time"/>
+    <set-variable variableName="correlationId"
+                  value="#[
+                    if (isEmpty(attributes.headers.'X-Correlation-ID' default ''))
+                      uuid()
+                    else
+                      attributes.headers.'X-Correlation-ID'
+                  ]"
+                  doc:name="Capture or generate mock ERP correlation ID"/>
+    <set-variable variableName="processingStage"
+                  value="#['order-validation']"
+                  doc:name="Initialize mock ERP processing stage"/>
+    <set-variable variableName="idempotencyKey"
+                  value="#[attributes.headers.'Idempotency-Key' default '']"
+                  doc:name="Capture the mock ERP idempotency key"/>
+    <logger level="INFO"
+            category="com.enterprise.localmockerp"
+            doc:name="Log mock ERP request start"
+            message="#[write({
+              eventName: 'mock-erp-order-started',
+              correlationId: vars.correlationId,
+              applicationName: 'local-mock-erp',
+              environment: p('mule.env') default 'local',
+              flowName: 'mock-erp-orders-main',
+              source: 'https',
+              stage: vars.processingStage,
+              outcome: 'STARTED'
+            }, 'application/json')]"/>
+    <flow-ref name="mock-erp-create-order-process"
+              doc:name="Validate and idempotently create the mock ERP order"/>
+    <logger level="INFO"
+            category="com.enterprise.localmockerp"
+            doc:name="Log mock ERP request outcome"
+            message="#[write({
+              eventName: 'mock-erp-order-finished',
+              correlationId: vars.correlationId,
+              applicationName: 'local-mock-erp',
+              environment: p('mule.env') default 'local',
+              flowName: 'mock-erp-orders-main',
+              source: 'https',
+              opportunityId: vars.idempotencyKey,
+              stage: 'completed',
+              status: vars.httpStatus default 201,
+              outcome: vars.errorCode default 'CREATED',
+              durationMs: (now() as Number {unit: 'milliseconds'}) - vars.startedAtMs
+            }, 'application/json')]"/>
+    <error-handler ref="mock-erp-error-handler"/>
+  </flow>
+</mule>

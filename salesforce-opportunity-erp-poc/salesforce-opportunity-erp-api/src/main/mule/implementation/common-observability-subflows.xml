@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+  <sub-flow name="log-opportunity-order-completion" doc:description="NFR-04 NFR-05 SEC-08">
+    <logger level="INFO"
+            category="com.enterprise.salesforceopportunityerp"
+            doc:name="Log completed Opportunity order request"
+            message="#[write({
+              eventName: 'opportunity-order-completed',
+              correlationId: vars.correlationId,
+              applicationName: 'salesforce-opportunity-erp-api',
+              environment: p('mule.env') default 'local',
+              flowName: 'salesforce-opportunity-erp-api-main',
+              source: 'https',
+              stage: 'completed',
+              opportunityId: vars.opportunityId default null,
+              status: vars.httpStatus default 201,
+              outcome: 'COMPLETED',
+              durationMs: (now() as Number {unit: 'milliseconds'}) - vars.startedAtMs
+            }, 'application/json')]"/>
+  </sub-flow>
+
+  <sub-flow name="log-opportunity-order-failure" doc:description="NFR-04 ERR-12 SEC-08">
+    <logger level="ERROR"
+            category="com.enterprise.salesforceopportunityerp"
+            doc:name="Log normalized Opportunity order failure"
+            message="#[write({
+              eventName: 'opportunity-order-failed',
+              correlationId: vars.correlationId default 'unknown',
+              applicationName: 'salesforce-opportunity-erp-api',
+              environment: p('mule.env') default 'local',
+              flowName: 'salesforce-opportunity-erp-api-main',
+              source: 'https',
+              stage: vars.processingStage default 'request-validation',
+              opportunityId: vars.opportunityId default null,
+              erpOrderNumber: if ((vars.publicErrorCode default '') == 'RECONCILIATION_REQUIRED') (vars.erpResponse.orderNumber default null) else null,
+              muleErrorType: vars.muleErrorType default 'UNKNOWN',
+              status: vars.httpStatus default 500,
+              outcome: vars.publicErrorCode default 'INTERNAL_ERROR',
+              durationMs: if (vars.startedAtMs != null) (now() as Number {unit: 'milliseconds'}) - vars.startedAtMs else null
+            }, 'application/json')]"/>
+  </sub-flow>
+</mule>

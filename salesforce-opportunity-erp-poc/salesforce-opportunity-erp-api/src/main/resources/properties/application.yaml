@@ -1,0 +1,13 @@
+http:
+  listener:
+    host: "127.0.0.1"
+    port: "8082"
+erp:
+  baseUrl: "https://127.0.0.1:8091"
+  host: "127.0.0.1"
+  port: "8091"
+  timeoutMillis: "10000"
+salesforce:
+  multiCurrencyEnabled: "SET_AFTER_ORG_CHECK"
+  org:
+    defaultCurrency: ""

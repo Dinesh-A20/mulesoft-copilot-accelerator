@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd
+        http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+  <flow name="query-salesforce-opportunity-for-order" doc:description="FR-06-FR-13 DR-01-DR-07">
+    <salesforce:query config-ref="salesforce-config"
+                      target="opportunityQueryResult"
+                      targetValue="#[payload]"
+                      doc:name="Query Salesforce Opportunity and Products">
+      <salesforce:salesforce-query><![CDATA[#[%dw 2.0
+output application/java
+var currencyField =
+  if (p('salesforce.multiCurrencyEnabled') == 'true') ', CurrencyIsoCode'
+  else ''
+---
+'SELECT Id, Name, StageName, Amount, CloseDate, AccountId, ERP_Order_Number__c, ' ++
+  'Account.Id, Account.Name, Account.BillingStreet, Account.BillingCity, ' ++
+  'Account.BillingState, Account.BillingPostalCode, Account.BillingCountry' ++
+  currencyField ++
+  ', (SELECT Id, Quantity, UnitPrice, SortOrder, PricebookEntry.Product2.ProductCode, ' ++
+  'PricebookEntry.Product2.Name FROM OpportunityLineItems ' ++
+  'ORDER BY SortOrder ASC, Id ASC) ' ++
+  'FROM Opportunity WHERE Id = \'' ++ vars.opportunityId ++ '\' LIMIT 1'
+]]]></salesforce:salesforce-query>
+    </salesforce:query>
+    <choice doc:name="Handle a missing or inaccessible Opportunity">
+      <when expression="#[isEmpty(vars.opportunityQueryResult default [])]">
+        <raise-error type="APP:NOT_FOUND"
+                     description="The requested Opportunity was not found or is inaccessible."/>
+      </when>
+      <otherwise>
+        <set-variable variableName="opportunity"
+                      value="#[vars.opportunityQueryResult[0]]"
+                      doc:name="Select the requested Salesforce Opportunity"/>
+        <logger level="INFO"
+                category="com.enterprise.salesforceopportunityerp"
+                doc:name="Log Salesforce Opportunity retrieval"
+                message="#[write({
+                  eventName: 'salesforce-opportunity-retrieved',
+                  correlationId: vars.correlationId,
+                  applicationName: 'salesforce-opportunity-erp-api',
+                  environment: p('mule.env') default 'local',
+                  flowName: 'query-salesforce-opportunity-for-order',
+                  source: 'salesforce',
+                  opportunityId: vars.opportunityId,
+                  stage: vars.processingStage,
+                  outcome: 'RETRIEVED'
+                }, 'application/json')]"/>
+      </otherwise>
+    </choice>
+  </flow>
+</mule>

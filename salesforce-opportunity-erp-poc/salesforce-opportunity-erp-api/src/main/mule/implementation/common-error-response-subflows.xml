@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+  <sub-flow name="set-api-error-response" doc:description="ERR-01-ERR-15 FR-27">
+    <ee:transform doc:name="Map the Mule error to a safe public response">
+      <ee:variables>
+        <ee:set-variable variableName="publicError"><![CDATA[%dw 2.0
+output application/java
+var errorIdentifier = error.errorType.identifier default "UNKNOWN"
+var errorNamespace = error.errorType.namespace default "UNKNOWN"
+var publicKey =
+  if (vars.erpOrderCreated default false) "RECONCILIATION_REQUIRED"
+  else if (errorNamespace == "SALESFORCE") "SALESFORCE_UNAVAILABLE"
+  else if ((vars.erpCallStarted default false) and errorNamespace == "HTTP" and
+           (errorIdentifier == "CONNECTIVITY" or errorIdentifier == "TIMEOUT"))
+    "ERP_TIMEOUT"
+  else if ((vars.erpCallStarted default false) and errorNamespace == "HTTP" and errorIdentifier == "BAD_REQUEST")
+    "ERP_VALIDATION"
+  else if ((vars.erpCallStarted default false) and errorNamespace == "HTTP" and errorIdentifier == "CONFLICT")
+    "ERP_DUPLICATE"
+  else if ((vars.erpCallStarted default false) and errorNamespace == "HTTP" and
+           (errorIdentifier == "INTERNAL_SERVER_ERROR" or errorIdentifier == "SERVICE_UNAVAILABLE"))
+    "ERP_UNAVAILABLE"
+  else if (errorNamespace == "APIKIT" and errorIdentifier == "BAD_REQUEST") "INVALID_REQUEST"
+  else if (errorNamespace == "APIKIT" and errorIdentifier == "NOT_FOUND") "NOT_FOUND"
+  else if (errorNamespace == "APP") errorIdentifier
+  else "INTERNAL_ERROR"
+var responses = {
+  INVALID_REQUEST: {status: 400, code: "INVALID_REQUEST", message: "The request is invalid."},
+  UNAUTHORIZED: {status: 401, code: "INVALID_CLIENT_CREDENTIALS", message: "Client credentials are missing or invalid."},
+  NOT_FOUND: {status: 404, code: "OPPORTUNITY_NOT_FOUND", message: "The Opportunity was not found or is inaccessible."},
+  CONFLICT: {status: 409, code: "ALREADY_SYNCHRONIZED", message: "The Opportunity already has an ERP order."},
+  PAYLOAD_TOO_LARGE: {status: 413, code: "PAYLOAD_TOO_LARGE", message: "The request exceeds the 64 KiB limit."},
+  VALIDATION: {status: 422, code: "BUSINESS_VALIDATION_ERROR", message: "The Opportunity does not meet the order requirements."},
+  ERP_VALIDATION: {status: 422, code: "ERP_VALIDATION_ERROR", message: "The ERP rejected the order data."},
+  ERP_DUPLICATE: {status: 409, code: "ERP_DUPLICATE_ORDER", message: "The ERP reports a duplicate order."},
+  ERP_UNAVAILABLE: {status: 502, code: "ERP_UNAVAILABLE", message: "The ERP service is unavailable."},
+  ERP_TIMEOUT: {status: 504, code: "ERP_TIMEOUT", message: "The ERP request timed out or could not connect."},
+  ERP_INVALID_RESPONSE: {status: 502, code: "ERP_INVALID_RESPONSE", message: "The ERP returned an invalid success response."},
+  RECONCILIATION_REQUIRED: {status: 502, code: "RECONCILIATION_REQUIRED", message: "The ERP order may exist, but Salesforce could not be updated. Check the ERP before rerunning."},
+  SALESFORCE_UNAVAILABLE: {status: 502, code: "SALESFORCE_UNAVAILABLE", message: "Salesforce could not complete the request."},
+  INTERNAL_ERROR: {status: 500, code: "INTERNAL_ERROR", message: "The request could not be completed."}
+}
+var response = responses[publicKey] default responses.INTERNAL_ERROR
+---
+{
+  status: response.status,
+  technicalErrorType: errorNamespace ++ ":" ++ errorIdentifier,
+  body: {
+    timestamp: now() >> 'UTC',
+    correlationId: vars.correlationId default "unknown",
+    errorCode: response.code,
+    message: response.message,
+    details: vars.errorDetails default [],
+    (opportunityId: vars.opportunityId) if (vars.opportunityId != null)
+  },
+  code: response.code
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <set-variable variableName="httpStatus"
+                  value="#[vars.publicError.status]"
+                  doc:name="Set the normalized HTTP error status"/>
+    <set-variable variableName="publicErrorCode"
+                  value="#[vars.publicError.code]"
+                  doc:name="Set the normalized public error code"/>
+    <set-variable variableName="muleErrorType"
+                  value="#[vars.publicError.technicalErrorType]"
+                  doc:name="Capture the Mule error type for safe logging"/>
+    <set-payload value="#[output application/java --- write(vars.publicError.body, 'application/json') as Binary]"
+                 mimeType="application/json"
+                 doc:name="Set the safe API error body"/>
+  </sub-flow>
+</mule>

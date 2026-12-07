@@ -1,0 +1,191 @@
+openapi: 3.0.3
+info:
+  version: 1.0.0
+  title: Local Mock ERP Sales Order API
+  description: |
+    Local synthetic endpoint for the Salesforce Opportunity-to-ERP POC.
+    Idempotency state is in memory and resets when the mock restarts.
+servers:
+  - url: https://127.0.0.1:8091
+paths:
+  /api/v1/orders:
+    post:
+      operationId: createSalesOrder
+      summary: Create an idempotent sales order
+      parameters:
+        - in: header
+          name: X-Correlation-ID
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+        - in: header
+          name: X-Mock-Scenario
+          required: false
+          description: POC-only deterministic failure simulation.
+          schema:
+            type: string
+            enum: [success, validation-error, duplicate, server-error, timeout]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SalesOrderRequest'
+      responses:
+        '201':
+          description: Sales order created or existing idempotent result returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SalesOrderResponse'
+        '400':
+          description: ERP validation error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Idempotency key conflict or controlled duplicate scenario.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Controlled ERP server failure.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '504':
+          description: Controlled timeout scenario.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+components:
+  schemas:
+    SalesOrderRequest:
+      type: object
+      additionalProperties: false
+      required: [clientReference, orderDate, currency, customer, items, totalAmount]
+      properties:
+        clientReference:
+          type: string
+          maxLength: 100
+        orderDate:
+          type: string
+          format: date
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          example: USD
+        customer:
+          $ref: '#/components/schemas/Customer'
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/OrderItem'
+        totalAmount:
+          type: number
+          format: double
+          minimum: 0
+    Customer:
+      type: object
+      additionalProperties: false
+      required: [sourceCustomerId, name, billingAddress]
+      properties:
+        sourceCustomerId:
+          type: string
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        billingAddress:
+          $ref: '#/components/schemas/Address'
+    Address:
+      type: object
+      additionalProperties: false
+      required: [street, city, state, postalCode, country]
+      properties:
+        street:
+          type: string
+        city:
+          type: string
+        state:
+          type: string
+        postalCode:
+          type: string
+        country:
+          type: string
+    OrderItem:
+      type: object
+      additionalProperties: false
+      required: [lineNumber, sku, description, quantity, unitPrice, lineAmount]
+      properties:
+        lineNumber:
+          type: integer
+          minimum: 1
+        sku:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: string
+          minLength: 1
+          maxLength: 255
+        quantity:
+          type: number
+          format: double
+          minimum: 0
+          exclusiveMinimum: true
+        unitPrice:
+          type: number
+          format: double
+          minimum: 0
+        lineAmount:
+          type: number
+          format: double
+          minimum: 0
+    SalesOrderResponse:
+      type: object
+      additionalProperties: false
+      required: [orderNumber, clientReference, status, createdAt]
+      properties:
+        orderNumber:
+          type: string
+          example: ERP-100001
+        clientReference:
+          type: string
+        status:
+          type: string
+          enum: [CREATED]
+        createdAt:
+          type: string
+          format: date-time
+    ErrorResponse:
+      type: object
+      required: [timestamp, correlationId, errorCode, message]
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        correlationId:
+          type: string
+        errorCode:
+          type: string
+        message:
+          type: string
+        details:
+          type: array
+          items:
+            type: string

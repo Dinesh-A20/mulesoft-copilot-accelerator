@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+  <flow name="opportunity-order-process" doc:description="BO-01-BO-03 FR-06-FR-34 DR-01-DR-08">
+    <set-variable variableName="opportunityId"
+                  value="#[payload.opportunityId]"
+                  doc:name="Capture the Salesforce Opportunity ID"/>
+    <choice doc:name="Require verified Salesforce currency configuration">
+      <when expression="#[p('salesforce.multiCurrencyEnabled') != 'true' and p('salesforce.multiCurrencyEnabled') != 'false']">
+        <raise-error type="APP:CONFIGURATION"
+                     description="Salesforce currency configuration must be verified before use."/>
+      </when>
+      <when expression="#[
+        p('salesforce.multiCurrencyEnabled') == 'false' and
+        p('salesforce.org.defaultCurrency') != 'USD'
+      ]">
+        <raise-error type="APP:CONFIGURATION"
+                     description="The single-currency Salesforce org must be verified as USD."/>
+      </when>
+    </choice>
+    <set-variable variableName="processingStage"
+                  value="#['salesforce-query']"
+                  doc:name="Set the Salesforce query processing stage"/>
+    <flow-ref name="query-salesforce-opportunity-for-order"
+              doc:name="Retrieve the Opportunity and its order data"/>
+    <set-variable variableName="processingStage"
+                  value="#['business-validation']"
+                  doc:name="Set the Opportunity validation processing stage"/>
+    <flow-ref name="validate-opportunity-for-order"
+              doc:name="Validate Opportunity and Product requirements"/>
+    <flow-ref name="build-erp-order-request"
+              doc:name="Transform Opportunity data into an ERP order"/>
+    <flow-ref name="validate-erp-order-total"
+              doc:name="Validate the rounded order total"/>
+    <set-variable variableName="processingStage"
+                  value="#['erp-order-create']"
+                  doc:name="Set the ERP order processing stage"/>
+    <flow-ref name="create-erp-sales-order"
+              doc:name="Create the ERP sales order"/>
+    <set-variable variableName="erpOrderCreated"
+                  value="#[true]"
+                  doc:name="Record the validated ERP order outcome"/>
+    <set-variable variableName="processingStage"
+                  value="#['salesforce-writeback']"
+                  doc:name="Set the Salesforce writeback processing stage"/>
+    <flow-ref name="update-salesforce-opportunity-order"
+              doc:name="Write the ERP result back to Salesforce"/>
+    <set-variable variableName="processingStage"
+                  value="#['completed']"
+                  doc:name="Mark Opportunity processing complete"/>
+    <set-variable variableName="httpStatus"
+                  value="#[201]"
+                  doc:name="Set the successful order HTTP status"/>
+    <set-payload value="#[output application/java --- write({
+      timestamp: now() >> 'UTC',
+      correlationId: vars.correlationId,
+      opportunityId: vars.opportunityId,
+      erpOrderNumber: vars.erpResponse.orderNumber,
+      status: 'Created'
+    }, 'application/json') as Binary]"
+                 mimeType="application/json"
+                 doc:name="Build the successful order response"/>
+  </flow>
+</mule>

@@ -1,0 +1,255 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:os="http://www.mulesoft.org/schema/mule/os"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+        http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd">
+  <flow name="mock-erp-create-order-process" doc:description="FR-35-FR-38 ERR-07-ERR-10">
+    <ee:transform doc:name="Materialize the submitted mock ERP order">
+      <ee:variables>
+        <ee:set-variable variableName="orderRequest"><![CDATA[%dw 2.0
+output application/java
+---
+if (payload is Object) payload else read(payload, "application/json")
+]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <set-variable variableName="mockScenario"
+                  value="#[((attributes.headers default {}).'X-Mock-Scenario') default (vars.mockScenario default 'success')]"
+                  doc:name="Select the requested mock ERP scenario"/>
+    <ee:transform doc:name="Validate the ERP order contract">
+      <ee:variables>
+        <ee:set-variable variableName="validationErrors"><![CDATA[%dw 2.0
+output application/java
+var request = if (vars.orderRequest is Object) vars.orderRequest else {}
+var customer = if (request.customer is Object) request.customer else {}
+var address = if (customer.billingAddress is Object) customer.billingAddress else {}
+var items = if (request.items is Array) request.items else []
+fun isNonblankStringWithin(value, maxLength) =
+  if (value is String)
+    (not isEmpty(value)) and sizeOf(value) <= maxLength
+  else
+    false
+fun isIsoDate(value) =
+  if (value is String)
+    value matches /^\d{4}-\d{2}-\d{2}$/
+  else
+    false
+var lineErrors = flatten(items map ((item) ->
+  if (item is Object)
+    [
+      if (item.lineNumber is Number)
+        if (item.lineNumber >= 1 and ((item.lineNumber as String) matches /^\d+$/)) null else "Every item requires a positive integer lineNumber."
+      else
+        "Every item requires a positive integer lineNumber.",
+      if (isNonblankStringWithin(item.sku, 100)) null else "Every item requires a nonblank SKU of at most 100 characters.",
+      if (isNonblankStringWithin(item.description, 255)) null else "Every item requires a nonblank description of at most 255 characters.",
+      if (item.quantity is Number)
+        if (item.quantity <= 0) "Every item quantity must be greater than zero." else null
+      else
+        "Every item quantity must be a number.",
+      if (item.unitPrice is Number)
+        if (item.unitPrice < 0) "Every item unitPrice must be nonnegative." else null
+      else
+        "Every item unitPrice must be a number.",
+      if (item.lineAmount is Number)
+        if (item.lineAmount < 0) "Every item lineAmount must be nonnegative." else null
+      else
+        "Every item lineAmount must be a number."
+    ]
+  else
+    ["Every order item must be an object."]
+))
+---
+([
+  if (isEmpty(vars.idempotencyKey default "") or sizeOf(vars.idempotencyKey default "") > 100) "Idempotency-Key is required and must be at most 100 characters." else null,
+  if (isEmpty(vars.correlationId default "")) "X-Correlation-ID is required or must be generated." else null,
+  if (isNonblankStringWithin(request.clientReference, 100)) null else "clientReference is required and must be at most 100 characters.",
+  if (request.clientReference != vars.idempotencyKey) "clientReference must match Idempotency-Key." else null,
+  if (isIsoDate(request.orderDate)) null else "orderDate must be a date in YYYY-MM-DD format.",
+  if (request.currency != "USD") "Only USD orders are accepted by the mock ERP." else null,
+  if (isNonblankStringWithin(customer.sourceCustomerId, 255)) null else "customer.sourceCustomerId is required.",
+  if (isNonblankStringWithin(customer.name, 255)) null else "customer.name is required.",
+  if (isNonblankStringWithin(address.street, 255)) null else "billingAddress.street is required.",
+  if (isNonblankStringWithin(address.city, 255)) null else "billingAddress.city is required.",
+  if (isNonblankStringWithin(address.state, 255)) null else "billingAddress.state is required.",
+  if (isNonblankStringWithin(address.postalCode, 255)) null else "billingAddress.postalCode is required.",
+  if (isNonblankStringWithin(address.country, 255)) null else "billingAddress.country is required.",
+  if (isEmpty(items)) "At least one order item is required." else null,
+  if (request.totalAmount is Number)
+    if (request.totalAmount < 0) "totalAmount must be a nonnegative number." else null
+  else
+    "totalAmount must be a nonnegative number."
+] ++ lineErrors) filter ($ != null)
+]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Reject invalid mock ERP requests">
+      <when expression="#[sizeOf(vars.validationErrors) > 0]">
+        <set-variable variableName="errorStatus" value="#[400]"/>
+        <set-variable variableName="errorCode" value="#['ERP_VALIDATION_ERROR']"/>
+        <set-variable variableName="errorMessage" value="#['The sales order failed ERP validation.']"/>
+        <set-variable variableName="errorDetails" value="#[vars.validationErrors]"/>
+        <flow-ref name="build-mock-erp-error-response"
+                  doc:name="Return ERP validation details"/>
+      </when>
+      <otherwise>
+        <choice doc:name="Apply the selected deterministic mock scenario">
+          <when expression="#[not (['success', 'validation-error', 'duplicate', 'server-error', 'timeout'] contains vars.mockScenario)]">
+            <set-variable variableName="errorStatus" value="#[400]"/>
+            <set-variable variableName="errorCode" value="#['INVALID_MOCK_SCENARIO']"/>
+            <set-variable variableName="errorMessage" value="#['The requested mock scenario is not supported.']"/>
+            <set-variable variableName="errorDetails" value="#[[]]"/>
+            <flow-ref name="build-mock-erp-error-response"
+                      doc:name="Return an invalid scenario response"/>
+          </when>
+          <when expression="#[vars.mockScenario == 'validation-error']">
+            <set-variable variableName="errorStatus" value="#[400]"/>
+            <set-variable variableName="errorCode" value="#['ERP_VALIDATION_ERROR']"/>
+            <set-variable variableName="errorMessage" value="#['The mock ERP rejected this order scenario.']"/>
+            <set-variable variableName="errorDetails" value="#[['Controlled validation-error scenario.']]"/>
+            <flow-ref name="build-mock-erp-error-response"
+                      doc:name="Return the controlled ERP validation response"/>
+          </when>
+          <when expression="#[vars.mockScenario == 'duplicate']">
+            <set-variable variableName="errorStatus" value="#[409]"/>
+            <set-variable variableName="errorCode" value="#['ERP_DUPLICATE_ORDER']"/>
+            <set-variable variableName="errorMessage" value="#['The mock ERP duplicate scenario was selected.']"/>
+            <set-variable variableName="errorDetails" value="#[[]]"/>
+            <flow-ref name="build-mock-erp-error-response"
+                      doc:name="Return the controlled ERP duplicate response"/>
+          </when>
+          <when expression="#[vars.mockScenario == 'server-error']">
+            <set-variable variableName="errorStatus" value="#[500]"/>
+            <set-variable variableName="errorCode" value="#['ERP_UNAVAILABLE']"/>
+            <set-variable variableName="errorMessage" value="#['The mock ERP server-error scenario was selected.']"/>
+            <set-variable variableName="errorDetails" value="#[[]]"/>
+            <flow-ref name="build-mock-erp-error-response"
+                      doc:name="Return the controlled ERP server error"/>
+          </when>
+          <when expression="#[vars.mockScenario == 'timeout']">
+            <set-variable variableName="errorStatus" value="#[504]"/>
+            <set-variable variableName="errorCode" value="#['ERP_TIMEOUT']"/>
+            <set-variable variableName="errorMessage" value="#['The mock ERP timeout scenario was selected.']"/>
+            <set-variable variableName="errorDetails" value="#[[]]"/>
+            <flow-ref name="build-mock-erp-error-response"
+                      doc:name="Return the controlled ERP timeout response"/>
+          </when>
+          <otherwise>
+            <flow-ref name="create-idempotent-mock-order"
+                      doc:name="Create or replay the idempotent mock ERP order"/>
+          </otherwise>
+        </choice>
+      </otherwise>
+    </choice>
+  </flow>
+
+  <sub-flow name="create-idempotent-mock-order" doc:description="FR-36-FR-37">
+    <set-variable variableName="existingOrderFound"
+                  value="#[false]"
+                  doc:name="Initialize idempotency lookup state"/>
+    <try doc:name="Retrieve any existing mock order">
+      <os:retrieve key="#[vars.idempotencyKey]"
+                   objectStore="mock-erp-idempotency-store"
+                   target="existingOrder"
+                   doc:name="Retrieve the order for this idempotency key"/>
+      <set-variable variableName="existingOrderFound"
+                    value="#[true]"
+                    doc:name="Mark the existing idempotent order as found"/>
+      <error-handler>
+        <on-error-continue type="OS:KEY_NOT_FOUND"
+                           logException="false"
+                           enableNotifications="false">
+          <set-variable variableName="existingOrderFound"
+                        value="#[false]"
+                        doc:name="Continue when this idempotency key is new"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+    <choice doc:name="Replay an existing order or prepare a new one">
+      <when expression="#[vars.existingOrderFound]">
+        <flow-ref name="return-existing-mock-order"
+                  doc:name="Return the original idempotent result"/>
+      </when>
+      <otherwise>
+        <set-variable variableName="proposedOrder"
+                      value="#[{
+                        request: vars.orderRequest,
+                        response: {
+                          orderNumber: 'ERP-' ++ vars.idempotencyKey,
+                          clientReference: vars.orderRequest.clientReference,
+                          status: 'CREATED',
+                          createdAt: now() >> 'UTC'
+                        }
+                      }]"
+                      doc:name="Prepare the deterministic ERP order"/>
+        <set-variable variableName="orderStored"
+                      value="#[false]"
+                      doc:name="Initialize atomic order creation state"/>
+        <try doc:name="Atomically store the new mock order">
+          <os:store key="#[vars.idempotencyKey]"
+                    objectStore="mock-erp-idempotency-store"
+                    failIfPresent="true"
+                    doc:name="Store the new order only if the key is unused">
+            <os:value><![CDATA[#[vars.proposedOrder]]]></os:value>
+          </os:store>
+          <set-variable variableName="orderStored"
+                        value="#[true]"
+                        doc:name="Mark the new mock order as stored"/>
+          <error-handler>
+            <on-error-continue type="OS:KEY_ALREADY_EXISTS"
+                               logException="false"
+                               enableNotifications="false">
+              <os:retrieve key="#[vars.idempotencyKey]"
+                           objectStore="mock-erp-idempotency-store"
+                           target="existingOrder"
+                           doc:name="Retrieve the order created by a concurrent request"/>
+              <set-variable variableName="existingOrderFound"
+                            value="#[true]"
+                            doc:name="Use the concurrently created idempotent order"/>
+            </on-error-continue>
+          </error-handler>
+        </try>
+        <choice doc:name="Return the stored or concurrent order result">
+          <when expression="#[vars.orderStored]">
+            <set-variable variableName="httpStatus"
+                          value="#[201]"
+                          doc:name="Set the mock ERP created status"/>
+            <set-payload value="#[write(vars.proposedOrder.response, 'application/json')]"
+                         mimeType="application/json"
+                         doc:name="Return the created mock ERP order"/>
+          </when>
+          <otherwise>
+            <flow-ref name="return-existing-mock-order"
+                      doc:name="Resolve the concurrent idempotent request"/>
+          </otherwise>
+        </choice>
+      </otherwise>
+    </choice>
+  </sub-flow>
+
+  <sub-flow name="return-existing-mock-order" doc:description="FR-37">
+    <choice doc:name="Compare the replay with the stored order request">
+      <when expression="#[vars.existingOrder.request == vars.orderRequest]">
+        <set-variable variableName="httpStatus"
+                      value="#[201]"
+                      doc:name="Set the idempotent replay status"/>
+        <set-payload value="#[write(vars.existingOrder.response, 'application/json')]"
+                     mimeType="application/json"
+                     doc:name="Return the original mock ERP order response"/>
+      </when>
+      <otherwise>
+        <set-variable variableName="errorStatus" value="#[409]"/>
+        <set-variable variableName="errorCode" value="#['IDEMPOTENCY_KEY_CONFLICT']"/>
+        <set-variable variableName="errorMessage" value="#['The idempotency key was already used with a different request.']"/>
+        <set-variable variableName="errorDetails" value="#[[]]"/>
+        <flow-ref name="build-mock-erp-error-response"
+                  doc:name="Reject a changed request using an existing key"/>
+      </otherwise>
+    </choice>
+  </sub-flow>
+</mule>

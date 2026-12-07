@@ -1,0 +1,35 @@
+{
+  "clientReference": "006000000000001AAA",
+  "orderDate": "2026-11-28",
+  "currency": "USD",
+  "customer": {
+    "sourceCustomerId": "001000000000001AAA",
+    "name": "Northstar Test Industries",
+    "billingAddress": {
+      "street": "100 Innovation Way",
+      "city": "Plano",
+      "state": "TX",
+      "postalCode": "75024",
+      "country": "US"
+    }
+  },
+  "items": [
+    {
+      "lineNumber": 1,
+      "sku": "SYN-ROUTER-01",
+      "description": "Synthetic Edge Router",
+      "quantity": 2,
+      "unitPrice": 1500.0,
+      "lineAmount": 3000.0
+    },
+    {
+      "lineNumber": 2,
+      "sku": "SYN-SUPPORT-01",
+      "description": "Synthetic Annual Support",
+      "quantity": 1,
+      "unitPrice": 500.0,
+      "lineAmount": 500.0
+    }
+  ],
+  "totalAmount": 3500.0
+}

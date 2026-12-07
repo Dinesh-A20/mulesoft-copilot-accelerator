@@ -1,0 +1,92 @@
+#%RAML 1.0
+title: Salesforce Opportunity to ERP API
+version: v1
+baseUri: https://127.0.0.1:8082
+mediaType: application/json
+
+types:
+  ProcessOpportunityRequest:
+    type: object
+    additionalProperties: false
+    properties:
+      opportunityId:
+        type: string
+        pattern: '^[A-Za-z0-9]{15}([A-Za-z0-9]{3})?$'
+        description: Salesforce Opportunity ID in 15- or 18-character form.
+  ProcessOpportunityResponse:
+    type: object
+    additionalProperties: false
+    properties:
+      timestamp: datetime
+      correlationId: string
+      opportunityId: string
+      erpOrderNumber: string
+      status:
+        type: string
+        enum: [Created]
+  ErrorResponse:
+    type: object
+    properties:
+      timestamp: datetime
+      correlationId: string
+      errorCode: string
+      message: string
+      details?: string[]
+      opportunityId?: string
+
+/api:
+  /v1:
+    /sales-orders:
+      /from-opportunity:
+        post:
+          description: Create an ERP sales order from a Salesforce Closed Won Opportunity.
+          headers:
+            client_id?:
+              type: string
+              maxLength: 255
+            client_secret?:
+              type: string
+              maxLength: 255
+            X-Correlation-ID?:
+              type: string
+              maxLength: 100
+          body:
+            application/json:
+              type: ProcessOpportunityRequest
+          responses:
+            201:
+              body:
+                application/json:
+                  type: ProcessOpportunityResponse
+            400:
+              body:
+                application/json:
+                  type: ErrorResponse
+            401:
+              body:
+                application/json:
+                  type: ErrorResponse
+            404:
+              body:
+                application/json:
+                  type: ErrorResponse
+            409:
+              body:
+                application/json:
+                  type: ErrorResponse
+            413:
+              body:
+                application/json:
+                  type: ErrorResponse
+            422:
+              body:
+                application/json:
+                  type: ErrorResponse
+            502:
+              body:
+                application/json:
+                  type: ErrorResponse
+            504:
+              body:
+                application/json:
+                  type: ErrorResponse

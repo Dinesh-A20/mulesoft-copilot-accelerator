@@ -1,0 +1,22 @@
+{
+  "minMuleVersion": "4.9.4",
+  "javaSpecificationVersions": ["17"],
+  "secureProperties": [],
+  "configs": [
+    "main/main-flow.xml",
+    "implementation/opportunity-order-process-flow.xml",
+    "implementation/salesforce-opportunity-query-flow.xml",
+    "implementation/salesforce-opportunity-update-flow.xml",
+    "implementation/erp-order-create-flow.xml",
+    "implementation/erp-order-request-build-flow.xml",
+    "implementation/common-error-handlers.xml",
+    "implementation/common-error-response-subflows.xml",
+    "implementation/common-validation-subflows.xml",
+    "implementation/common-observability-subflows.xml",
+    "config/global-config.xml",
+    "config/http-config.xml",
+    "config/api-kit-config.xml",
+    "config/salesforce-config.xml",
+    "config/secure-properties-config.xml"
+  ]
+}
