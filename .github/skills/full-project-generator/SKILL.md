@@ -8,7 +8,7 @@ description: Orchestrates requirements analysis through architecture, contracts,
 ## Trigger Conditions
 - A business requirements package asks for an end-to-end Mule application.
 - A generated project must include architecture, implementation, tests, CI/CD, and operations.
-- The `mule-architect` agent needs a complete delivery workflow.
+- The `mule-solution-architect` agent needs a complete delivery workflow.
 
 ## Workflow Steps
 1. **Approve context**: invoke requirements-discovery; run interactive discovery until no critical gap remains and obtain explicit approval of `<project-root>/project-context.md`. Stop here while it is `Draft`. All later steps use only the approved context.
@@ -25,7 +25,9 @@ description: Orchestrates requirements analysis through architecture, contracts,
 12. **Review security**: invoke security-reviewer and stop on hardcoded secret or disabled TLS findings.
 13. **Review performance**: invoke performance-reviewer for volume, streaming, pagination, pools, retries, and cache.
 14. **Review code**: invoke code-reviewer and report merge-blocking findings.
-15. **Validate**: build the project, run MUnit and available static checks, then follow the agent's autonomous local validation loop for the contract-defined endpoint or trigger. Diagnose and fix failures and rerun affected checks within the loop's retry limit.
+15. **Validate in isolation**: build the project, run MUnit and available static checks, then follow the agent's autonomous local validation loop for the contract-defined endpoint or trigger. Diagnose and fix failures in bounded batches with progress checks and escalation; rerun affected tests without weakening assertions.
+16. **Present readiness and test with authorization**: follow the [shared development and validation workflow](../../../docs/agent-development-validation-workflow-plan.md). Report missing settings and secure-property names/references, ask the user to configure secrets securely when required, and obtain scoped authorization before controlled non-production runtime testing. A bounded direct `curl` request is permitted for HTTP; use the actual trigger otherwise. Rerun affected MUnit and authorized runtime checks after fixes.
+17. **Final review and report**: review the tested implementation and traceability, then report passed, failed, and unrun acceptance criteria, side effects, risks, and next actions in chat. Do not treat code generation or mocked tests alone as end-to-end completion.
 
 ## Expected Outputs
 - Approved Project Context Instruction
@@ -49,6 +51,7 @@ description: Orchestrates requirements analysis through architecture, contracts,
 - New and modified flows must satisfy the mandatory modular layout, including safe extraction of touched business flows, consolidation of APIKit routes in main, loaded XML modules, and resolved cross-file references. Do not mark generation complete for a monolithic implementation.
 - Include a main-to-business reference map and MUnit evidence for the real cross-file orchestration path; do not mock internal `flow-ref` calls in that integration check.
 - Use MuleSoft-native implementation and validation artifacts, including MUnit and the Mule HTTP Request connector; do not generate standalone scripts or code in other languages as test clients.
+- Direct `curl` commands are a narrow exception for separately authorized controlled runtime checks, not a replacement for Mule-native automated tests. Preserve isolated-test rules, secure configuration, production and remote-write restrictions, and finite request budgets.
 - Contract-derived MUnit assertions check response and observable side effects; when safely available, an actual local listener is exercised over HTTP and its result is reported separately from flow-level mocked tests.
 - Validation uses isolated test state and mocked external dependencies; blocked or unexecuted checks are reported, not presented as passing.
 - If manual HTTP commands are supplied, verify their request bytes and shell quoting separately from MUnit when execution tools permit; use the same UTF-8 request fixtures and report any unverified manual checks.
