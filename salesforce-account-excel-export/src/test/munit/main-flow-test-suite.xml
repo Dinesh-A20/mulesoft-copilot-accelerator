@@ -1,0 +1,261 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd
+        http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+    <munit:config name="opportunity-export-http-test-config"/>
+    <http:request-config name="opportunity-export-loopback-client" responseTimeout="30000">
+        <http:request-connection host="127.0.0.1" port="${test.http.port}"/>
+    </http:request-config>
+
+    <munit:before-suite name="require-isolated-http-test-configuration">
+        <choice>
+            <when expression="#[p('app.environment') != 'test' or p('export.validation-enabled') != 'true' or p('salesforce.jwt.tokenEndpoint') != 'https://127.0.0.1:9']">
+                <raise-error type="MULE:SECURITY" description="MUnit requires the isolated test configuration."/>
+            </when>
+        </choice>
+    </munit:before-suite>
+
+    <munit:test name="opportunity-export-http-full-snapshot-over-one-thousand"
+                description="FR-21 FR-24 FR-26 NFR-04 AC-19 AC-20: export all records without the expected-volume cap">
+        <munit:enable-flow-sources>
+            <munit:enable-flow-source value="opportunity-export-api-main"/>
+            <munit:enable-flow-source value="post:\v1\exports\opportunities:opportunity-export-api-config"/>
+        </munit:enable-flow-sources>
+        <munit:behavior>
+            <munit-tools:mock-when processor="salesforce:query">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="Query all accessible Opportunities"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:variables>
+                        <munit-tools:variable key="salesforceOpportunities" value="#[(0 to 1000) map ((n) -> {Id: '006' ++ (n as String {format: '000000000000'}) ++ 'AAA', Name: 'Opportunity ' ++ (n as String), StageName: 'Prospecting', CreatedById: '005000000000001AAA'})]"/>
+                    </munit-tools:variables>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+        </munit:behavior>
+        <munit:execution>
+            <http:request config-ref="opportunity-export-loopback-client" method="POST" path="/api/v1/exports/opportunities" doc:name="Request Opportunity snapshot">
+                <http:headers><![CDATA[#[{'x-correlation-id': 'test-opportunity-001'}]]]></http:headers>
+                <http:response-validator><http:success-status-code-validator values="200..599"/></http:response-validator>
+            </http:request>
+            <munit-tools:assert-that expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(200)]"/>
+            <set-variable variableName="exportFileName" value="#[payload.fileName]"/>
+            <set-variable variableName="csvText" value="#[output application/java --- java!com::enterprise::export::OpportunityCsvFile::readExport(p('export.output.directory'), vars.exportFileName)]"/>
+            <set-variable variableName="csvRows" value="#[read(vars.csvText, 'application/csv', {header: true})]"/>
+            <set-variable variableName="cleanupExport" value="#[output application/java --- java!com::enterprise::export::OpportunityCsvFile::deleteExport(p('export.output.directory'), vars.exportFileName)]"/>
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[payload.mode]" is="#[MunitTools::equalTo('full')]"/>
+            <munit-tools:assert-that expression="#[payload.recordsExported]" is="#[MunitTools::equalTo(1001)]"/>
+            <munit-tools:assert-that expression="#[payload.correlationId]" is="#[MunitTools::equalTo('test-opportunity-001')]"/>
+            <munit-tools:assert-that expression="#[vars.exportFileName matches /^opportunity_\d{8}_\d{6}(?:_\d+)?\.csv$/]" is="#[MunitTools::equalTo(true)]"/>
+            <munit-tools:assert-that expression="#[startsWith(vars.csvText, 'Id,Name,StageName,CreatedById')]" is="#[MunitTools::equalTo(true)]"/>
+            <munit-tools:assert-that expression="#[sizeOf(vars.csvRows)]" is="#[MunitTools::equalTo(1001)]"/>
+            <munit-tools:assert-that expression="#[vars.csvRows[0].Id]" is="#[MunitTools::equalTo('006000000000000AAA')]"/>
+            <munit-tools:assert-that expression="#[vars.csvRows[0].Name]" is="#[MunitTools::equalTo('Opportunity 0')]"/>
+            <munit-tools:verify-call processor="salesforce:query" times="1">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="Query all accessible Opportunities"/>
+                </munit-tools:with-attributes>
+            </munit-tools:verify-call>
+        </munit:validation>
+    </munit:test>
+
+    <munit:test name="opportunity-export-http-escapes-csv-and-writes-null-values-as-empty"
+                description="DR-07 DR-08 DR-09 AC-23: CSV quoting and null normalization">
+        <munit:enable-flow-sources>
+            <munit:enable-flow-source value="opportunity-export-api-main"/>
+            <munit:enable-flow-source value="post:\v1\exports\opportunities:opportunity-export-api-config"/>
+        </munit:enable-flow-sources>
+        <munit:behavior>
+            <munit-tools:mock-when processor="salesforce:query">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="Query all accessible Opportunities"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:variables>
+                        <munit-tools:variable key="salesforceOpportunities" value="#[[{Id: '006000000000001AAA', Name: 'Opportunity, &quot;quoted&quot;', StageName: null}]]"/>
+                    </munit-tools:variables>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+        </munit:behavior>
+        <munit:execution>
+            <http:request config-ref="opportunity-export-loopback-client" method="POST" path="/api/v1/exports/opportunities" doc:name="Request CSV with nullable fields">
+                <http:response-validator><http:success-status-code-validator values="200..599"/></http:response-validator>
+            </http:request>
+            <munit-tools:assert-that expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(200)]"/>
+            <set-variable variableName="exportFileName" value="#[payload.fileName]"/>
+            <set-variable variableName="csvText" value="#[output application/java --- java!com::enterprise::export::OpportunityCsvFile::readExport(p('export.output.directory'), vars.exportFileName)]"/>
+            <set-variable variableName="csvRows" value="#[read(vars.csvText, 'application/csv', {header: true})]"/>
+            <set-variable variableName="cleanupExport" value="#[output application/java --- java!com::enterprise::export::OpportunityCsvFile::deleteExport(p('export.output.directory'), vars.exportFileName)]"/>
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[payload.recordsExported]" is="#[MunitTools::equalTo(1)]"/>
+            <munit-tools:assert-that expression="#[vars.csvRows[0].Name]" is="#[MunitTools::equalTo('Opportunity, &quot;quoted&quot;')]"/>
+            <munit-tools:assert-that expression="#[vars.csvRows[0].StageName]" is="#[MunitTools::equalTo('')]"/>
+            <munit-tools:assert-that expression="#[vars.csvRows[0].CreatedById]" is="#[MunitTools::equalTo('')]"/>
+        </munit:validation>
+    </munit:test>
+
+    <munit:test name="opportunity-export-http-empty-snapshot-writes-header-only-csv"
+                description="FR-27 AC-22: empty query creates a CSV header and reports zero records">
+        <munit:enable-flow-sources>
+            <munit:enable-flow-source value="opportunity-export-api-main"/>
+            <munit:enable-flow-source value="post:\v1\exports\opportunities:opportunity-export-api-config"/>
+        </munit:enable-flow-sources>
+        <munit:behavior>
+            <munit-tools:mock-when processor="salesforce:query">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="Query all accessible Opportunities"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:variables>
+                        <munit-tools:variable key="salesforceOpportunities" value="#[[]]"/>
+                    </munit-tools:variables>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+        </munit:behavior>
+        <munit:execution>
+            <http:request config-ref="opportunity-export-loopback-client" method="POST" path="/api/v1/exports/opportunities" doc:name="Request empty Opportunity snapshot">
+                <http:response-validator><http:success-status-code-validator values="200..599"/></http:response-validator>
+            </http:request>
+            <set-variable variableName="exportFileName" value="#[payload.fileName]"/>
+            <set-variable variableName="csvText" value="#[output application/java --- java!com::enterprise::export::OpportunityCsvFile::readExport(p('export.output.directory'), vars.exportFileName)]"/>
+            <set-variable variableName="cleanupExport" value="#[output application/java --- java!com::enterprise::export::OpportunityCsvFile::deleteExport(p('export.output.directory'), vars.exportFileName)]"/>
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(200)]"/>
+            <munit-tools:assert-that expression="#[payload.recordsExported]" is="#[MunitTools::equalTo(0)]"/>
+            <munit-tools:assert-that expression="#[startsWith(vars.csvText, 'Id,Name,StageName,CreatedById')]" is="#[MunitTools::equalTo(true)]"/>
+            <munit-tools:assert-that expression="#[sizeOf(read(vars.csvText, 'application/csv', {header: true}))]" is="#[MunitTools::equalTo(0)]"/>
+        </munit:validation>
+    </munit:test>
+
+    <munit:test name="opportunity-export-http-salesforce-failure-does-not-publish"
+                description="ERR-06 AC-25: Salesforce connection failure returns sanitized 500 and creates no CSV">
+        <munit:enable-flow-sources>
+            <munit:enable-flow-source value="opportunity-export-api-main"/>
+            <munit:enable-flow-source value="post:\v1\exports\opportunities:opportunity-export-api-config"/>
+        </munit:enable-flow-sources>
+        <munit:behavior>
+            <munit-tools:mock-when processor="salesforce:query">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="Query all accessible Opportunities"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return><munit-tools:error typeId="SALESFORCE:CONNECTIVITY"/></munit-tools:then-return>
+            </munit-tools:mock-when>
+        </munit:behavior>
+        <munit:execution>
+            <set-variable variableName="beforeExports" value="#[java!com::enterprise::export::OpportunityCsvFile::listExportsText(p('export.output.directory'))]"/>
+            <http:request config-ref="opportunity-export-loopback-client" method="POST" path="/api/v1/exports/opportunities" doc:name="Request Opportunity snapshot with Salesforce failure">
+                <http:response-validator><http:success-status-code-validator values="200..599"/></http:response-validator>
+            </http:request>
+            <set-variable variableName="afterExports" value="#[java!com::enterprise::export::OpportunityCsvFile::listExportsText(p('export.output.directory'))]"/>
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(500)]"/>
+            <munit-tools:assert-that expression="#[payload.error]" is="#[MunitTools::equalTo('EXPORT_FAILED')]"/>
+            <munit-tools:assert-that expression="#[payload.message]" is="#[MunitTools::equalTo('The Opportunity export could not be completed.')]"/>
+            <munit-tools:assert-that expression="#[vars.afterExports]" is="#[MunitTools::equalTo(vars.beforeExports)]"/>
+        </munit:validation>
+    </munit:test>
+
+    <munit:test name="opportunity-export-http-file-failure-does-not-publish-partial-csv"
+                description="ERR-07 AC-25: failed publication leaves no partial CSV">
+        <munit:enable-flow-sources>
+            <munit:enable-flow-source value="opportunity-export-api-main"/>
+            <munit:enable-flow-source value="post:\v1\exports\opportunities:opportunity-export-api-config"/>
+        </munit:enable-flow-sources>
+        <munit:behavior>
+            <munit-tools:mock-when processor="salesforce:query">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="Query all accessible Opportunities"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:variables>
+                        <munit-tools:variable key="salesforceOpportunities" value="#[[{Id: '006000000000001AAA', Name: 'Opportunity', StageName: 'Prospecting', CreatedById: '005000000000001AAA'}]]"/>
+                    </munit-tools:variables>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+            <munit-tools:mock-when processor="set-variable">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="Publish completed Opportunity CSV"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return><munit-tools:error typeId="MULE:EXPRESSION"/></munit-tools:then-return>
+            </munit-tools:mock-when>
+        </munit:behavior>
+        <munit:execution>
+            <set-variable variableName="beforeExports" value="#[java!com::enterprise::export::OpportunityCsvFile::listExportsText(p('export.output.directory'))]"/>
+            <http:request config-ref="opportunity-export-loopback-client" method="POST" path="/api/v1/exports/opportunities" doc:name="Request Opportunity snapshot with file failure">
+                <http:response-validator><http:success-status-code-validator values="200..599"/></http:response-validator>
+            </http:request>
+            <set-variable variableName="afterExports" value="#[java!com::enterprise::export::OpportunityCsvFile::listExportsText(p('export.output.directory'))]"/>
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(500)]"/>
+            <munit-tools:assert-that expression="#[payload.error]" is="#[MunitTools::equalTo('EXPORT_FAILED')]"/>
+            <munit-tools:assert-that expression="#[vars.afterExports]" is="#[MunitTools::equalTo(vars.beforeExports)]"/>
+        </munit:validation>
+    </munit:test>
+
+    <munit:test name="opportunity-export-http-overlapping-requests-write-distinct-files"
+                description="FR-23 ERR-08 AC-27: overlapping requests serialize and publish distinct CSVs">
+        <munit:enable-flow-sources>
+            <munit:enable-flow-source value="opportunity-export-api-main"/>
+            <munit:enable-flow-source value="post:\v1\exports\opportunities:opportunity-export-api-config"/>
+        </munit:enable-flow-sources>
+        <munit:behavior>
+            <munit-tools:mock-when processor="salesforce:query">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="Query all accessible Opportunities"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:variables>
+                        <munit-tools:variable key="salesforceOpportunities" value="#[[{Id: '006000000000001AAA', Name: 'Opportunity', StageName: 'Prospecting', CreatedById: '005000000000001AAA'}]]"/>
+                    </munit-tools:variables>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+        </munit:behavior>
+        <munit:execution>
+            <set-variable variableName="heldLock" value="#[java!com::enterprise::export::OpportunityCsvFile::acquire()]"/>
+            <scatter-gather doc:name="Issue overlapping Opportunity exports">
+                <route>
+                    <http:request config-ref="opportunity-export-loopback-client" method="POST" path="/api/v1/exports/opportunities" doc:name="Request first queued Opportunity export">
+                        <http:response-validator><http:success-status-code-validator values="200..599"/></http:response-validator>
+                    </http:request>
+                </route>
+                <route>
+                    <http:request config-ref="opportunity-export-loopback-client" method="POST" path="/api/v1/exports/opportunities" doc:name="Request second queued Opportunity export">
+                        <http:response-validator><http:success-status-code-validator values="200..599"/></http:response-validator>
+                    </http:request>
+                </route>
+                <route>
+                    <munit-tools:sleep time="500" timeUnit="MILLISECONDS"/>
+                    <set-variable variableName="releasedLock" value="#[java!com::enterprise::export::OpportunityCsvFile::release()]"/>
+                </route>
+            </scatter-gather>
+            <set-variable variableName="firstFile" value="#[payload.'0'.payload.fileName]"/>
+            <set-variable variableName="secondFile" value="#[payload.'1'.payload.fileName]"/>
+            <set-variable variableName="cleanupFirst" value="#[java!com::enterprise::export::OpportunityCsvFile::deleteExport(p('export.output.directory'), vars.firstFile)]"/>
+            <set-variable variableName="cleanupSecond" value="#[java!com::enterprise::export::OpportunityCsvFile::deleteExport(p('export.output.directory'), vars.secondFile)]"/>
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[payload.'0'.attributes.statusCode]" is="#[MunitTools::equalTo(200)]"/>
+            <munit-tools:assert-that expression="#[payload.'1'.attributes.statusCode]" is="#[MunitTools::equalTo(200)]"/>
+            <munit-tools:assert-that expression="#[vars.firstFile != vars.secondFile]" is="#[MunitTools::equalTo(true)]"/>
+            <munit-tools:verify-call processor="salesforce:query" times="2"/>
+        </munit:validation>
+    </munit:test>
+</mule>

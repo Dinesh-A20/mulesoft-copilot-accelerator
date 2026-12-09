@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+    <munit:config name="opportunity-export-test-suite"/>
+
+    <munit:before-suite name="require-isolated-test-configuration">
+        <choice>
+            <when expression="#[p('app.environment') != 'test' or p('export.validation-enabled') != 'true' or p('salesforce.jwt.tokenEndpoint') != 'https://127.0.0.1:9']">
+                <raise-error type="MULE:SECURITY" description="MUnit requires the isolated test configuration."/>
+            </when>
+        </choice>
+    </munit:before-suite>
+
+    <munit:test name="opportunity-csv-mapping-projects-only-confirmed-fields"
+                description="DR-06 DR-07 DR-08 DR-09 AC-19 AC-23">
+        <munit:execution>
+            <set-variable variableName="salesforceOpportunities" value="#[[{Id: '006000000000001AAA', Name: 'Opportunity', StageName: null, CreatedById: '005000000000001AAA', Amount: 1000}]]"/>
+            <ee:transform>
+                <ee:message><ee:set-payload resource="dwl/opportunities-to-csv.dwl"/></ee:message>
+            </ee:transform>
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo([{Id: 'Id', Name: 'Name', StageName: 'StageName', CreatedById: 'CreatedById'}, {Id: '006000000000001AAA', Name: 'Opportunity', StageName: '', CreatedById: '005000000000001AAA'}])]"/>
+        </munit:validation>
+    </munit:test>
+
+    <munit:test name="opportunity-csv-publication-adds-collision-safe-suffix"
+                description="FR-25 AC-21: same-second file names never overwrite an existing export">
+        <munit:execution>
+            <set-variable variableName="csvBinary" value="#[write([{Id: 'Id', Name: 'Name', StageName: 'StageName', CreatedById: 'CreatedById'}], 'application/csv', {header: false}) as Binary]"/>
+            <set-variable variableName="firstFile" value="#[java!com::enterprise::export::OpportunityCsvFile::publishForTimestamp(p('export.output.directory'), '20261209_141200', vars.csvBinary)]"/>
+            <set-variable variableName="secondFile" value="#[java!com::enterprise::export::OpportunityCsvFile::publishForTimestamp(p('export.output.directory'), '20261209_141200', vars.csvBinary)]"/>
+            <set-variable variableName="firstContents" value="#[output application/java --- java!com::enterprise::export::OpportunityCsvFile::readExport(p('export.output.directory'), vars.firstFile)]"/>
+            <set-variable variableName="cleanupFirst" value="#[output application/java --- java!com::enterprise::export::OpportunityCsvFile::deleteExport(p('export.output.directory'), vars.firstFile)]"/>
+            <set-variable variableName="cleanupSecond" value="#[output application/java --- java!com::enterprise::export::OpportunityCsvFile::deleteExport(p('export.output.directory'), vars.secondFile)]"/>
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[vars.firstFile]" is="#[MunitTools::equalTo('opportunity_20261209_141200.csv')]"/>
+            <munit-tools:assert-that expression="#[vars.secondFile]" is="#[MunitTools::equalTo('opportunity_20261209_141200_001.csv')]"/>
+            <munit-tools:assert-that expression="#[startsWith(vars.firstContents, 'Id,Name,StageName,CreatedById')]" is="#[MunitTools::equalTo(true)]"/>
+        </munit:validation>
+    </munit:test>
+</mule>

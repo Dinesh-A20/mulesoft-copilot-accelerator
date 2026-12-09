@@ -1,0 +1,20 @@
+app:
+  environment: "test"
+http:
+  listener:
+    host: "127.0.0.1"
+    port: "${test.http.port}"
+salesforce:
+  http:
+    response-timeout-ms: "1000"
+  jwt:
+    consumerkey: "test-only"
+    keystore: "${test.keystore}"
+    storePassword: "${test.keystore.password}"
+    certificateAlias: "test-only"
+    principal: "test-only@example.invalid"
+    tokenEndpoint: "https://127.0.0.1:9"
+export:
+  validation-enabled: "true"
+  output:
+    directory: "${test.export.directory}"
