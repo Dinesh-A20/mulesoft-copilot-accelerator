@@ -26,8 +26,9 @@ possible failure has been eliminated.
   agent guidance prohibits production systems, real credentials, and shared output files in
   autonomous local validation. The separate controlled integration-test phase must not weaken that
   isolated-test rule or bypass organizational policies.
-- Keep the GitHub and ADO read-only pilot restrictions. This plan does not authorize remote writes,
-  deployment, production testing, or additional tool access.
+- Keep ADO read-only restrictions and the GitHub restrictions except for the separately
+  approval-gated PR workflow in the [GitHub MCP integration plan](./github-mcp-integration-plan.md#approved-pr-publication-workflow).
+  This plan itself does not authorize remote writes, deployment, or production testing.
 
 ## End-to-end workflow
 
