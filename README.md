@@ -14,15 +14,17 @@ An enterprise GitHub Copilot customization repository for producing Mule 4 appli
 - `reference-architectures/` - target-state platform designs.
 - `docs/` - governance and operating guidance.
 
-## Primary agent
+## Architect agents
 
-Use `@mule-architect` for requirements-to-delivery work. The agent orchestrates architecture, RAML, Mule projects, DataWeave, MUnit, security, performance, deployment, CI/CD, and documentation skills.
+Use [mule-solution-architect](.github/agents/mule-solution-architect.agent.md) for new applications and [mule-maintenance-architect](.github/agents/mule-maintenance-architect.agent.md) for existing-project changes, troubleshooting, and review. They use the existing architecture, RAML, Mule, DataWeave, MUnit, security, performance, deployment, CI/CD, and documentation skills as applicable.
 
-For implementation requests, the agent derives automated checks from the requirements, builds and tests the project, and, when a safely isolated local runtime is available, checks its contract-defined HTTP endpoint. It diagnoses failures and retries fixes up to three times without requiring manual interpretation. Non-HTTP triggers use their supported test mechanism instead.
+For implementation requests, the agents derive automated checks from approved requirements, build and test in isolation, and present runtime readiness and next actions. Missing secure properties are configured by the user through an approved secure process, never supplied in chat. After scoped authorization, a separate non-production runtime phase can use bounded `curl` requests for HTTP endpoints or the integration's actual trigger. Fixes are followed by affected MUnit and authorized runtime retests.
 
-Validation uses MuleSoft-native artifacts: MUnit enables the listener and uses the Mule HTTP Request connector to call the endpoint, with DataWeave assertions and isolated downstream dependencies. The agent does not generate or display code in other languages; Maven commands or available MuleSoft tools run the build and tests.
+Automated validation uses MuleSoft-native artifacts: MUnit enables the listener and uses the Mule HTTP Request connector, with DataWeave assertions and isolated downstream dependencies. Maven or available MuleSoft tools run builds and tests. Direct `curl` commands are a narrow exception for controlled runtime checks, not permission to generate standalone test scripts.
 
-Local checks use mocks and isolated test data, not production systems. If a runtime, deterministic expectation, or safe isolation is unavailable, the agent reports the blocked check rather than claiming success. This is agent guidance, not a guarantee that the host provides a Mule runtime or all required tools; deployment and remote calls still require authorization.
+Isolated checks never use real credentials, production systems, or shared output files. Controlled tests require specific non-production scope, secure credential injection, side-effect approval, request limits, and cleanup. Agents continue finite fix-and-retest batches while progress supports them, pausing for missing input, unsafe conditions, exhausted authorization, or stalled progress. Read-only review does not start applications or trigger live tests.
+
+The [development and validation workflow](docs/agent-development-validation-workflow-plan.md) defines these gates and the final evidence-based chat report. These are instructions, not a guarantee that the host provides every runtime or tool. Unrun checks remain explicit; deployment and remote writes retain their existing restrictions.
 
 ## Context-first workflow (mandatory)
 
@@ -76,8 +78,8 @@ orchestration without changing the public contract or runtime behavior.
 ## Quick start
 
 1. Adopt the instruction files for the target repository.
-2. Describe the business requirement to the `mule-architect` agent in plain language.
+2. Describe the business requirement to the appropriate architect agent in plain language.
 3. Answer its discovery questions and approve the generated Project Context Instruction.
 4. Generate RAML and the Mule project from the approved context.
-5. Run MUnit and static/security scans locally and in CI.
-6. Promote through dev, QA, and production deployment workflows.
+5. Run isolated MUnit and applicable static/security checks; configure missing secure properties through an approved process and authorize controlled runtime testing when needed.
+6. Review evidence and blockers before human-managed publication, CI, and environment promotion under the applicable pilot restrictions.

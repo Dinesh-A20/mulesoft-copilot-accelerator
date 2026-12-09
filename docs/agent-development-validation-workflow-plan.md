@@ -1,0 +1,162 @@
+# Agent Development and Validation Workflow Plan
+
+**Status:** Agent guidance implemented on 2026-12-07 at the user's request. This document is the
+shared operating workflow for both architect agents. Runtime execution and acceptance scenarios
+remain unverified; these instructions do not authorize any live test.
+
+## Objective
+
+Extend both Mule architect agents so they continue from approved requirements through development,
+testing, controlled runtime validation, fixes, and a final evidence-based report. The agents should
+present the next required action when user input or authorization is needed and resume the workflow
+after it is provided.
+
+Completion means the approved, testable acceptance criteria have passed. It does not mean every
+possible failure has been eliminated.
+
+## Scope and existing constraints
+
+- Apply the workflow to the [solution architect](../.github/agents/mule-solution-architect.agent.md)
+  for new applications and the [maintenance architect](../.github/agents/mule-maintenance-architect.agent.md)
+  for existing applications, using their respective context and change-control gates.
+- Preserve the [context-first workflow](../.github/instructions/context-first.instructions.md):
+  obtain approval before generating a new project or changing behavior; a defect already covered by
+  approved requirements may proceed under those requirements.
+- Keep isolated automated tests separate from controlled tests against real services. The existing
+  agent guidance prohibits production systems, real credentials, and shared output files in
+  autonomous local validation. The separate controlled integration-test phase must not weaken that
+  isolated-test rule or bypass organizational policies.
+- Keep ADO read-only restrictions and the GitHub restrictions except for the separately
+  approval-gated PR workflow in the [GitHub MCP integration plan](./github-mcp-integration-plan.md#approved-pr-publication-workflow).
+  This plan itself does not authorize remote writes, deployment, or production testing.
+
+## End-to-end workflow
+
+### 1. Discover and approve
+
+1. Understand the business request, trigger, expected outcomes, error cases, security, and constraints.
+2. Inspect existing project evidence when maintaining an application; ask about missing or conflicting
+   requirements.
+3. Prepare the Project Context or required delta and obtain explicit approval before applicable
+   technical changes. Record the requirement IDs and acceptance criteria.
+4. For maintenance, preserve read-only REVIEW and TROUBLESHOOT modes: return evidence and findings
+   without modification, application startup, or live requests unless the user authorizes a transition
+   to implementation and the applicable context gates are satisfied.
+
+### 2. Develop and validate in isolation
+
+1. Generate or update only the approved modules, mappings, configuration, and error handling.
+2. Build the application and run MUnit using sanitized fixtures, mocked dependencies, and isolated
+   file and Object Store state.
+3. Exercise the real entry-to-business orchestration path and the relevant success, failure, and
+   boundary cases. For an HTTP contract, use the existing Mule-native loopback test where available.
+4. Diagnose failures, apply focused fixes, and rerun affected tests. Do not weaken assertions or
+   present unexecuted tests as passing.
+
+### 3. Present runtime readiness and next actions
+
+After required isolated checks pass, report the results and present the applicable next actions.
+If they fail or cannot run, diagnose or report that blocker instead of treating validation as passed.
+
+- Configure missing non-secret settings or secure-property **names and references**.
+- Start the application in an approved test environment.
+- Approve a bounded integration test and its expected side effects, or defer it.
+- Resolve a specific blocker if the runtime, connector, or safe test environment is unavailable.
+
+Do not require secure properties when they are not needed. If they are needed, ask the user to
+configure them through an approved secret manager or secure-property mechanism. Never request secret
+values in chat, print them, hardcode them, or put them in command arguments, logs, or test evidence.
+Confirm readiness without reading or displaying the values.
+
+### 4. Obtain authorization for controlled runtime testing
+
+Before any real-system request or shared-file write, confirm:
+
+- The non-production environment, application and endpoint or trigger, and permitted dependencies.
+- The identity and approved secret-injection mechanism, without collecting credentials.
+- The test data, expected requests, startup effects, output/state changes, and any required backup.
+- The number of attempts, cleanup and recovery steps, and the user's explicit authorization.
+
+Authorization for one test does not authorize unrelated systems, production use, repeated requests,
+or deployment. If safe isolation, permissions, or policy approval are unavailable, report the
+blocker rather than starting or invoking the application.
+
+### 5. Start and test the running application
+
+1. Start the application only through an approved runtime and secret-injection method. Verify readiness
+   and identify processes started for this test.
+2. For an HTTP endpoint, use a bounded, explicitly authorized `curl` request (`curl.exe` on Windows)
+   with explicit connection and total timeouts, verified shell quoting, and no automatic retries or
+   redirects. Readiness probes must also be authorized and non-mutating. Send requests against the confirmed
+   target. Verify status, response contract, and relevant side effects; use approved secure
+   authentication without exposing secrets in commands or output.
+3. For non-HTTP integrations, validate the actual approved trigger instead of inventing an endpoint.
+4. For file exports, verify the resulting file and relevant checkpoint behavior without exposing
+   business records. Do not overwrite or reset existing state without authorization.
+5. Record isolated MUnit, runtime, and controlled integration results separately. Clean up only
+   temporary resources and processes started for validation, preserving any user-owned resources.
+
+### 6. Fix and retest
+
+1. Identify the failing stage and root cause using sanitized evidence.
+2. Fix only behavior covered by approved requirements; perform delta discovery and approval if the
+   desired behavior changes.
+3. Rerun affected MUnit tests, then repeat the relevant runtime test within the approved request and
+   side-effect scope. Obtain renewed authorization when another request exceeds that scope.
+4. Before each batch, set a finite attempt/time budget and keep any integration requests within the
+   user's authorized budget. Reassess progress after each batch; continue with another bounded batch
+   only when evidence of progress and remaining authorization support it. When repeated attempts
+   make no progress, prerequisites are missing, or a retry could be unsafe, pause, report evidence and
+   options, and ask the user how to proceed. Do not loop indefinitely or claim completion.
+
+### 7. Final review and response
+
+- Review changed modules, requirements traceability, security, error paths, and recovery behavior.
+- Verify each **in-scope** acceptance criterion with available evidence. Report untested flows and
+  environmental limitations explicitly.
+- Summarize changes, test commands or actions, results, side effects, remaining risks, and next
+  actions directly in chat.
+- Mark the outcome successful only when required checks pass; otherwise report the blocker or failure.
+- If the user defers a required runtime test, report the implementation as runtime-unverified rather
+  than end-to-end complete. Do not claim every possible flow or failure mode is covered.
+
+## Implemented changes
+
+1. Updated both agent definitions with the sequence, readiness handoff, final review, and conditional
+   runtime-testing phase.
+2. Preserved isolated validation rules and defined the separate approval and safety
+   boundary for controlled integration testing, including permitted `curl` use without exposing secrets.
+3. Replaced the three-cycle stop rule with bounded cycles, progress checks, and escalation;
+   never bypass safety stops or user authorization.
+4. Aligned the full-project generation skill, README, and generated-project checklist. No application
+   artifacts or MCP connection settings were changed.
+5. Behavioral validation of NEW and maintenance paths, including read-only modes and projects without
+   HTTP endpoints, remains pending. Documentation checks do not prove agent execution.
+
+## Acceptance scenarios
+
+| Scenario | Expected result |
+| --- | --- |
+| Incomplete or unapproved requirements | Ask for clarification and approval; do not generate or change technical artifacts. |
+| Isolated MUnit failure | Diagnose, fix an approved defect, and rerun affected tests; report the actual result. |
+| Secure properties missing | List names and approved setup method, not values; wait for confirmation. |
+| Secure properties not required | Continue without an unnecessary credential prompt. |
+| Runtime or safe test environment unavailable | Report the blocker; do not claim a runtime test passed. |
+| HTTP test authorized | Verify readiness, execute only the approved bounded request, and check response and side effects. |
+| Non-HTTP trigger | Validate the approved trigger; do not add an endpoint solely for testing. |
+| Request fails or times out | Diagnose safely; do not retry an uncertain side-effecting request without checking its state and authorization. |
+| Repeated failure with no progress | Pause with evidence and options; do not loop indefinitely. |
+| In-scope checks pass | Report evidence and completion, distinguishing mocked and live results. |
+| Read-only review | Report findings without changing artifacts or running an unauthorized live test. |
+
+Use synthetic fixtures and a disposable non-production environment for workflow validation. Report
+each scenario as passed, failed, or not run; a written plan is not evidence that the agents executed it.
+
+## Risks and rollback
+
+- **Secrets or sensitive data:** use approved secret handling, minimal evidence, and sanitized logs.
+- **Unintended side effects:** scope and authorize requests, backups, retries, and cleanup.
+- **False success:** require observable evidence for each approved acceptance criterion.
+- **Stalled retries:** use bounded cycles and user escalation rather than unlimited attempts.
+- **Rollback:** revert only the approved agent and documentation changes if the workflow proves
+  unsuitable; do not revert unrelated work or alter application data.
