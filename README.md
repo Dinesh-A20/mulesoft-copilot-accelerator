@@ -18,6 +18,8 @@ An enterprise GitHub Copilot customization repository for producing Mule 4 appli
 
 Use [mule-solution-architect](.github/agents/mule-solution-architect.agent.md) for new applications and [mule-maintenance-architect](.github/agents/mule-maintenance-architect.agent.md) for existing-project changes, troubleshooting, and review. They use the existing architecture, RAML, Mule, DataWeave, MUnit, security, performance, deployment, CI/CD, and documentation skills as applicable.
 
+For public-web research, the [approval rule](.github/instructions/web-research-approval.instructions.md) asks you to approve the exact sanitized search or page request before it is sent. Search results do not authorize opening pages; local search and authorized ADO/GitHub reads retain their separate rules. This is agent guidance, not a verified host or network enforcement boundary.
+
 For implementation requests, the agents derive automated checks from approved requirements, build and test in isolation, and present runtime readiness and next actions. Missing secure properties are configured by the user through an approved secure process, never supplied in chat. After scoped authorization, a separate non-production runtime phase can use bounded `curl` requests for HTTP endpoints or the integration's actual trigger. Fixes are followed by affected MUnit and authorized runtime retests.
 
 Automated validation uses MuleSoft-native artifacts: MUnit enables the listener and uses the Mule HTTP Request connector, with DataWeave assertions and isolated downstream dependencies. Maven or available MuleSoft tools run builds and tests. Direct `curl` commands are a narrow exception for controlled runtime checks, not permission to generate standalone test scripts.
