@@ -1,0 +1,43 @@
+#%RAML 1.0
+title: Greeting API
+mediaType: application/json
+
+types:
+  GreetingResponse:
+    type: object
+    properties:
+      message: string
+    example:
+      message: "Hello, Ada!"
+  ErrorResponse:
+    type: object
+    properties:
+      error: string
+
+/greeting:
+  get:
+    description: Return a greeting for one name after trimming surrounding whitespace.
+    queryParameters:
+      name:
+        type: string
+        required: false
+        description: A single name; the trimmed value must contain 1 to 100 characters.
+    responses:
+      200:
+        body:
+          application/json:
+            type: GreetingResponse
+            example:
+              message: "Hello, Ada!"
+      400:
+        body:
+          application/json:
+            type: ErrorResponse
+            example:
+              error: "A single name of 1 to 100 characters is required."
+      500:
+        body:
+          application/json:
+            type: ErrorResponse
+            example:
+              error: "Internal server error."

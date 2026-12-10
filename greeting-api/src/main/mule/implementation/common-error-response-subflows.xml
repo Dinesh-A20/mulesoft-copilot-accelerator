@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/documentation http://www.mulesoft.org/schema/mule/documentation/current/mule-documentation.xsd">
+  <sub-flow name="set-invalid-name-response" doc:description="ERR-01">
+    <set-variable variableName="httpStatus" value="400" doc:name="Set invalid-name HTTP status"/>
+    <set-payload value="#[{error: 'A single name of 1 to 100 characters is required.'}]"
+                 mimeType="application/json"
+                 doc:name="Create the invalid-name JSON response"/>
+    <remove-variable variableName="requestedName" doc:name="Discard invalid request name"/>
+    <remove-variable variableName="greetingName" doc:name="Discard invalid processed name"/>
+    <logger level="WARN"
+            category="com.enterprise.greetingapi"
+            doc:name="Log invalid greeting request"
+            message="#[write({correlationId: vars.correlationId, applicationName: 'greeting-api', environment: p('mule.env'), flowName: 'http-greeting-api-main', source: 'https', status: 'INVALID_REQUEST', durationMs: (now() as Number {unit: 'milliseconds'}) - vars.startedAtMs}, 'application/json')]"/>
+  </sub-flow>
+
+  <sub-flow name="set-internal-error-response" doc:description="ERR-02">
+    <set-variable variableName="httpStatus" value="500" doc:name="Set internal-error HTTP status"/>
+    <set-payload value="#[{error: 'Internal server error.'}]"
+                 mimeType="application/json"
+                 doc:name="Create the generic internal-error JSON response"/>
+    <remove-variable variableName="requestedName" doc:name="Discard failed request name"/>
+    <remove-variable variableName="greetingName" doc:name="Discard failed processed name"/>
+    <logger level="ERROR"
+            category="com.enterprise.greetingapi"
+            doc:name="Log generic greeting processing failure"
+            message="#[write({correlationId: vars.correlationId, applicationName: 'greeting-api', environment: p('mule.env'), flowName: 'http-greeting-api-main', source: 'https', status: 'INTERNAL_ERROR', durationMs: (now() as Number {unit: 'milliseconds'}) - vars.startedAtMs}, 'application/json')]"/>
+  </sub-flow>
+</mule>

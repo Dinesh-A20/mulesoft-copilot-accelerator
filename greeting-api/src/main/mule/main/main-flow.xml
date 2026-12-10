@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:apikit="http://www.mulesoft.org/schema/mule/mule-apikit"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/mule-apikit http://www.mulesoft.org/schema/mule/mule-apikit/current/mule-apikit.xsd
+        http://www.mulesoft.org/schema/mule/documentation http://www.mulesoft.org/schema/mule/documentation/current/mule-documentation.xsd">
+  <flow name="http-greeting-api-main" doc:description="BO-01 FR-01 FR-02 FR-03 FR-10 SEC-01 SEC-02 SEC-03">
+    <http:listener config-ref="greeting-api-listener-config"
+                   path="/*"
+                   doc:name="Accept local HTTPS greeting requests">
+      <http:response statusCode="#[vars.httpStatus default 200]">
+        <http:headers>#[{'Content-Type': 'application/json', 'X-Correlation-ID': vars.correlationId, 'Cache-Control': 'no-store'}]</http:headers>
+      </http:response>
+      <http:error-response statusCode="#[vars.httpStatus default 500]">
+        <http:body>#[payload]</http:body>
+        <http:headers>#[{'Content-Type': 'application/json', 'X-Correlation-ID': vars.correlationId, 'Cache-Control': 'no-store'}]</http:headers>
+      </http:error-response>
+    </http:listener>
+    <set-variable variableName="startedAtMs" value="#[now() as Number {unit: 'milliseconds'}]" doc:name="Record greeting request start time"/>
+    <set-variable variableName="correlationId"
+                  value="#[uuid()]"
+                  doc:name="Generate a greeting correlation ID"/>
+    <apikit:router config-ref="greeting-api-config" doc:name="Route greeting API requests"/>
+    <flow-ref name="log-greeting-request-completed" doc:name="Log greeting request completion"/>
+    <error-handler ref="greeting-api-error-handler"/>
+  </flow>
+
+  <flow name="get:\greeting:greeting-api-config" doc:description="FR-10 DR-01 ERR-01">
+    <flow-ref name="greeting-process" doc:name="Process the greeting request"/>
+  </flow>
+</mule>

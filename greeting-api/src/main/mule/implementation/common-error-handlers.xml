@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/documentation http://www.mulesoft.org/schema/mule/documentation/current/mule-documentation.xsd">
+  <error-handler name="greeting-api-error-handler" doc:description="ERR-01 ERR-02">
+    <on-error-continue type="APP:INVALID_NAME" logException="false" enableNotifications="false">
+      <flow-ref name="set-invalid-name-response" doc:name="Return the invalid-name response"/>
+    </on-error-continue>
+    <on-error-continue type="APIKIT:BAD_REQUEST" logException="false" enableNotifications="false">
+      <flow-ref name="set-invalid-name-response" doc:name="Return the invalid-name response"/>
+    </on-error-continue>
+    <on-error-continue type="ANY" logException="false" enableNotifications="false">
+      <flow-ref name="set-internal-error-response" doc:name="Return the generic internal-error response"/>
+    </on-error-continue>
+  </error-handler>
+</mule>

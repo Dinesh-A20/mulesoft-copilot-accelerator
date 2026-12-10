@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:tls="http://www.mulesoft.org/schema/mule/tls"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/tls http://www.mulesoft.org/schema/mule/tls/current/mule-tls.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="main-flow-test-config"/>
+
+  <tls:context name="greeting-api-test-client-tls">
+    <tls:trust-store path="${env:GREETING_TLS_TRUSTSTORE}"
+                     type="PKCS12"
+                     password="${env:GREETING_TLS_TRUSTSTORE_PASSWORD}"/>
+  </tls:context>
+  <http:request-config name="greeting-api-loopback-client" responseTimeout="10000">
+    <http:request-connection protocol="HTTPS"
+                             host="127.0.0.1"
+                             port="${http.listener.port}"
+                             tlsContext="greeting-api-test-client-tls"/>
+  </http:request-config>
+
+  <sub-flow name="request-greeting-over-https">
+    <http:request config-ref="greeting-api-loopback-client"
+                  method="GET"
+                  path="/greeting"
+                  doc:name="Request greeting over loopback HTTPS">
+      <http:query-params><![CDATA[#[vars.testQueryParams default {}]]]></http:query-params>
+      <http:response-validator>
+        <http:success-status-code-validator values="200..599"/>
+      </http:response-validator>
+    </http:request>
+  </sub-flow>
+
+  <munit:test name="AC-01-greeting-success-over-https" description="AC-01 AC-06 AC-09: local HTTPS listener routes to the real greeting flow and logs business success">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="http-greeting-api-main"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <set-variable variableName="testQueryParams" value="#[{name: 'Ada'}]"/>
+      <flow-ref name="request-greeting-over-https"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(200)]"/>
+      <munit-tools:assert-that expression="#[read(payload as String, 'application/json')]" is="#[MunitTools::equalTo({message: 'Hello, Ada!'})]"/>
+      <munit-tools:assert-that expression="#[attributes.headers.'content-type' startsWith 'application/json']" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that expression="#[attributes.headers.'x-correlation-id' != null]" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that expression="#[attributes.headers.'cache-control']" is="#[MunitTools::equalTo('no-store')]"/>
+      <munit-tools:verify-call processor="logger" times="1">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="Log greeting response completed"/>
+        </munit-tools:with-attributes>
+      </munit-tools:verify-call>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="AC-02-trim-name-before-greeting" description="AC-02 DR-01: leading and trailing spaces are trimmed">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="http-greeting-api-main"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <set-variable variableName="testQueryParams" value="#[{name: ' Ada '}]"/>
+      <flow-ref name="request-greeting-over-https"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(200)]"/>
+      <munit-tools:assert-that expression="#[read(payload as String, 'application/json')]" is="#[MunitTools::equalTo({message: 'Hello, Ada!'})]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="AC-03-missing-name-is-invalid" description="AC-03 AC-10 ERR-01: missing name has the exact 400 contract without a success event">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="http-greeting-api-main"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <flow-ref name="request-greeting-over-https"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(400)]"/>
+      <munit-tools:assert-that expression="#[read(payload as String, 'application/json')]" is="#[MunitTools::equalTo({error: 'A single name of 1 to 100 characters is required.'})]"/>
+      <munit-tools:verify-call processor="logger" times="0">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="Log greeting response completed"/>
+        </munit-tools:with-attributes>
+      </munit-tools:verify-call>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="AC-03-blank-name-is-invalid" description="AC-03 ERR-01: whitespace-only name has the exact 400 contract">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="http-greeting-api-main"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <set-variable variableName="testQueryParams" value="#[{name: '  '}]"/>
+      <flow-ref name="request-greeting-over-https"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(400)]"/>
+      <munit-tools:assert-that expression="#[read(payload as String, 'application/json')]" is="#[MunitTools::equalTo({error: 'A single name of 1 to 100 characters is required.'})]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="AC-03-overlength-name-is-invalid" description="AC-03 ERR-01 DR-01: 101 trimmed characters have the exact 400 contract">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="http-greeting-api-main"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <set-variable variableName="testQueryParams" value="#[{name: 'AAAAAAAAAAAAAAAAAAAA' ++ 'AAAAAAAAAAAAAAAAAAAA' ++ 'AAAAAAAAAAAAAAAAAAAA' ++ 'AAAAAAAAAAAAAAAAAAAA' ++ 'AAAAAAAAAAAAAAAAAAAA' ++ 'A'}]"/>
+      <flow-ref name="request-greeting-over-https"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(400)]"/>
+      <munit-tools:assert-that expression="#[read(payload as String, 'application/json')]" is="#[MunitTools::equalTo({error: 'A single name of 1 to 100 characters is required.'})]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="AC-03-repeated-name-is-invalid" description="AC-03 ERR-01: repeated name parameters have the exact 400 contract">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="http-greeting-api-main"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <set-variable variableName="testQueryParams" value="#[{name: ['Ada', 'Grace']}]"/>
+      <flow-ref name="request-greeting-over-https"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(400)]"/>
+      <munit-tools:assert-that expression="#[read(payload as String, 'application/json')]" is="#[MunitTools::equalTo({error: 'A single name of 1 to 100 characters is required.'})]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="AC-04-exactly-100-characters-is-accepted" description="AC-04 DR-01: exactly 100 trimmed characters are returned in full">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="http-greeting-api-main"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <set-variable variableName="expectedName" value="#['AAAAAAAAAAAAAAAAAAAA' ++ 'AAAAAAAAAAAAAAAAAAAA' ++ 'AAAAAAAAAAAAAAAAAAAA' ++ 'AAAAAAAAAAAAAAAAAAAA' ++ 'AAAAAAAAAAAAAAAAAAAA']"/>
+      <set-variable variableName="testQueryParams" value="#[{name: vars.expectedName}]"/>
+      <flow-ref name="request-greeting-over-https"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(200)]"/>
+      <munit-tools:assert-that expression="#[read(payload as String, 'application/json').message]" is="#[MunitTools::equalTo('Hello, ' ++ vars.expectedName ++ '!')]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="AC-05-unexpected-failure-is-sanitized" description="AC-05 AC-10 ERR-02: an injected transformation failure returns only the approved 500 body without a success event">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="http-greeting-api-main"/>
+    </munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:mock-when processor="ee:transform">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="Build greeting response body"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:error typeId="APP:TEST_INJECTED_FAILURE"/>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <set-variable variableName="testQueryParams" value="#[{name: 'Ada'}]"/>
+      <flow-ref name="request-greeting-over-https"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(500)]"/>
+      <munit-tools:assert-that expression="#[read(payload as String, 'application/json')]" is="#[MunitTools::equalTo({error: 'Internal server error.'})]"/>
+      <munit-tools:assert-that expression="#[not ((payload as String) contains 'TEST_INJECTED_FAILURE')]" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:verify-call processor="logger" times="0">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="Log greeting response completed"/>
+        </munit-tools:with-attributes>
+      </munit-tools:verify-call>
+    </munit:validation>
+  </munit:test>
+</mule>

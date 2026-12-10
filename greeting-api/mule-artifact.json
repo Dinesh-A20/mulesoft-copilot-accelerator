@@ -1,0 +1,14 @@
+{
+  "minMuleVersion": "4.9.4",
+  "javaSpecificationVersions": ["17"],
+  "configs": [
+    "main/main-flow.xml",
+    "implementation/greeting-process-flow.xml",
+    "implementation/common-error-handlers.xml",
+    "implementation/common-error-response-subflows.xml",
+    "implementation/common-observability-subflows.xml",
+    "config/global-config.xml",
+    "config/http-config.xml",
+    "config/api-kit-config.xml"
+  ]
+}

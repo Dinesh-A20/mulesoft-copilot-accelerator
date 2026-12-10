@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:tls="http://www.mulesoft.org/schema/mule/tls"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/tls http://www.mulesoft.org/schema/mule/tls/current/mule-tls.xsd
+        http://www.mulesoft.org/schema/mule/documentation http://www.mulesoft.org/schema/mule/documentation/current/mule-documentation.xsd">
+  <tls:context name="greeting-api-inbound-tls" enabledProtocols="TLSv1.2,TLSv1.3" doc:description="SEC-01 SEC-02">
+    <tls:key-store path="${env:GREETING_TLS_KEYSTORE}"
+                   type="PKCS12"
+                   alias="greeting-api-local"
+                   password="${env:GREETING_TLS_KEYSTORE_PASSWORD}"
+                   keyPassword="${env:GREETING_TLS_KEYSTORE_PASSWORD}"/>
+  </tls:context>
+  <http:listener-config name="greeting-api-listener-config" doc:description="FR-03 SEC-01 SEC-02">
+    <http:listener-connection host="${http.listener.host}"
+                              port="${http.listener.port}"
+                              protocol="HTTPS"
+                              tlsContext="greeting-api-inbound-tls"/>
+  </http:listener-config>
+</mule>

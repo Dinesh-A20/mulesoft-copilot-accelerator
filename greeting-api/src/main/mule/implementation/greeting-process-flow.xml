@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+        http://www.mulesoft.org/schema/mule/documentation http://www.mulesoft.org/schema/mule/documentation/current/mule-documentation.xsd">
+  <flow name="greeting-process" doc:description="FR-01 FR-02 FR-04 FR-05 FR-10 DR-01 ERR-01 SEC-03">
+    <set-variable variableName="requestedName" value="#[attributes.queryParams.name default null]" doc:name="Read the supplied greeting name"/>
+    <choice doc:name="Validate a single greeting name">
+      <when expression="#[vars.requestedName == null or not (vars.requestedName is String)]">
+        <raise-error type="APP:INVALID_NAME" description="A single name of 1 to 100 characters is required."/>
+      </when>
+      <otherwise>
+        <set-variable variableName="greetingName" value="#[trim(vars.requestedName as String)]" doc:name="Trim the supplied greeting name"/>
+        <choice doc:name="Check the trimmed greeting name length">
+          <when expression="#[sizeOf(vars.greetingName) &lt; 1 or sizeOf(vars.greetingName) &gt; 100]">
+            <raise-error type="APP:INVALID_NAME" description="A single name of 1 to 100 characters is required."/>
+          </when>
+          <otherwise>
+            <ee:transform doc:name="Build greeting response body">
+              <ee:message>
+                <ee:set-payload resource="dwl/greeting-response.dwl"/>
+              </ee:message>
+            </ee:transform>
+            <remove-variable variableName="requestedName" doc:name="Discard the untrimmed greeting name"/>
+            <remove-variable variableName="greetingName" doc:name="Discard the processed greeting name"/>
+            <logger level="INFO"
+                    category="com.enterprise.greetingapi"
+                    doc:name="Log greeting response completed"
+                    message="#[write({correlationId: vars.correlationId, applicationName: 'greeting-api', environment: p('mule.env'), flowName: 'greeting-process', source: 'https', status: 'GREETING_RESPONSE_COMPLETED', durationMs: (now() as Number {unit: 'milliseconds'}) - vars.startedAtMs}, 'application/json')]"/>
+          </otherwise>
+        </choice>
+      </otherwise>
+    </choice>
+  </flow>
+</mule>
