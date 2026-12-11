@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+                          http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd">
+    <salesforce:sfdc-config name="salesforce-config"
+                            doc:name="Salesforce OAuth JWT configuration"
+                            doc:description="FR-01; SEC-01"
+                            readTimeout="${salesforce.http.response-timeout-ms}">
+        <salesforce:jwt-connection consumerKey="${salesforce.secure.consumer-key}"
+                                   keyStore="${salesforce.auth.private-key-path}"
+                                   storePassword="${salesforce.secure.private-key-store-password}"
+                                   certificateAlias="${salesforce.auth.certificate-alias}"
+                                   principal="${salesforce.auth.username}"
+                                   tokenEndpoint="${salesforce.auth.token-endpoint}"
+                                   connectionTimeout="${salesforce.connection.timeout-millis}"/>
+    </salesforce:sfdc-config>
+</mule>

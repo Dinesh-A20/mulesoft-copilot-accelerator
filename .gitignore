@@ -1,3 +1,12 @@
-/salesforce-pdf-api/
+/salesforce-pdf-api/**/target/
+/salesforce-pdf-api/**/bin/
+/salesforce-pdf-api/**/.mule/
+/salesforce-pdf-api/**/*.jks
+/salesforce-pdf-api/**/*.p12
+/salesforce-pdf-api/**/*.pfx
+/salesforce-pdf-api/**/*.key
+/salesforce-pdf-api/**/*.pem
+/salesforce-pdf-api/**/config.yaml
+/salesforce-pdf-api/**/.env
 /examples/
 /salesforce-opportunity-erp-poc/

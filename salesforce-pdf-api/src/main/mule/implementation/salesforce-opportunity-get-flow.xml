@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+                          http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd">
+    <flow name="salesforce-opportunity-get-flow"
+          doc:name="Retrieve all Closed Won Opportunity fields"
+          doc:description="FR-01 DR-02">
+        <until-successful maxRetries="${opportunity.retry.max-retries}"
+                          millisBetweenRetries="${opportunity.retry.interval-millis}"
+                          doc:name="Retry Opportunity query">
+            <salesforce:query config-ref="salesforce-config" doc:name="Query all Opportunity fields">
+                <salesforce:salesforce-query><![CDATA[SELECT FIELDS(ALL) FROM Opportunity WHERE Id = ':opportunityId' LIMIT 200]]></salesforce:salesforce-query>
+                <salesforce:parameters><![CDATA[#[{ opportunityId: vars.opportunityId }]]]></salesforce:parameters>
+            </salesforce:query>
+        </until-successful>
+        <set-payload value="#[(payload as Array)[0]]" doc:name="Set single Opportunity record"/>
+        <choice doc:name="Validate Closed Won Opportunity">
+            <when expression="#[payload.Id == null or payload.StageName != 'Closed Won']">
+                <raise-error type="APP:OPPORTUNITY_DATA_INVALID"
+                             description="Opportunity is missing or is not Closed Won"
+                             doc:name="Raise invalid Opportunity data"/>
+            </when>
+        </choice>
+    </flow>
+</mule>

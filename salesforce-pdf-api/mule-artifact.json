@@ -1,0 +1,14 @@
+{
+  "configs": [
+    "config/salesforce-config.xml",
+    "config/global-config.xml",
+    "main/opportunity-pdf-main-flow.xml",
+    "implementation/opportunity-pdf-process-flow.xml",
+    "implementation/salesforce-opportunity-get-flow.xml",
+    "implementation/opportunity-pdf-render-flow.xml",
+    "implementation/salesforce-opportunity-upload-flow.xml",
+    "implementation/common-error-handlers.xml"
+  ],
+  "minMuleVersion": "4.13.0",
+  "javaSpecificationVersions": ["17"]
+}

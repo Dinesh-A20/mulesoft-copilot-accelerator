@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xmlns:java="http://www.mulesoft.org/schema/mule/java"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+                          http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+                          http://www.mulesoft.org/schema/mule/java http://www.mulesoft.org/schema/mule/java/current/mule-java.xsd">
+    <flow name="opportunity-pdf-render-flow"
+          doc:name="Render dynamic Opportunity PDF"
+          doc:description="DR-02 DR-04">
+        <ee:transform doc:name="Map Opportunity fields for PDF">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+payload]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+        <java:new class="com.enterprise.pdf.OpportunityPdfRenderer"
+                  constructor="OpportunityPdfRenderer()"
+                  target="pdfRenderer"
+                  doc:name="Create Opportunity PDF renderer"/>
+        <java:invoke doc:name="Generate dynamic Opportunity PDF"
+                     instance="#[vars.pdfRenderer]"
+                     class="com.enterprise.pdf.OpportunityPdfRenderer"
+                     method="render(java.util.Map)">
+            <java:args><![CDATA[#[{ opportunity: payload }]]]></java:args>
+        </java:invoke>
+        <set-variable variableName="pdfBytes" value="#[payload]" doc:name="Preserve Opportunity PDF bytes"/>
+        <set-variable variableName="pdfFileName"
+                      value="#['Opportunity_' ++ vars.opportunityId ++ '_' ++ now() as String {format: 'yyyyMMdd-HHmmss'} ++ '.pdf']"
+                      doc:name="Set timestamped PDF file name"/>
+    </flow>
+</mule>

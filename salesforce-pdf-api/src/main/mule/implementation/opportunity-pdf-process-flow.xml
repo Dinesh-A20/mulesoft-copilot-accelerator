@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+    <flow name="opportunity-pdf-process-flow"
+          doc:name="Process Closed Won Opportunity PDF"
+          doc:description="BO-01 FR-10 FR-11 ERR-01 ERR-02 ERR-03">
+        <choice doc:name="Filter Closed Won stage transition">
+            <when expression="#[payload.StageName == 'Closed Won' and payload.ChangeEventHeader.changeType == 'UPDATE' and ((payload.ChangeEventHeader.changedFields default []) contains 'StageName')]">
+                <flow-ref name="salesforce-opportunity-get-flow" doc:name="Retrieve Opportunity details"/>
+                <until-successful maxRetries="${opportunity.retry.max-retries}"
+                                  millisBetweenRetries="${opportunity.retry.interval-millis}"
+                                  doc:name="Retry Opportunity PDF rendering">
+                    <flow-ref name="opportunity-pdf-render-flow" doc:name="Render dynamic Opportunity PDF"/>
+                </until-successful>
+                <flow-ref name="salesforce-opportunity-upload-flow" doc:name="Upload PDF to Opportunity"/>
+                <logger level="INFO"
+                        message="#[write({correlationId: vars.correlationId, flowName: 'opportunity-pdf-process-flow', source: 'salesforce', status: 'uploaded', opportunityId: vars.opportunityId, contentDocumentId: vars.contentDocumentId}, 'application/json')]"
+                        doc:name="Log successful Opportunity PDF upload"/>
+            </when>
+            <otherwise>
+                <logger level="DEBUG"
+                        message="Opportunity event ignored because it is not a Closed Won stage transition"
+                        doc:name="Log ignored Opportunity event"/>
+            </otherwise>
+        </choice>
+    </flow>
+</mule>
