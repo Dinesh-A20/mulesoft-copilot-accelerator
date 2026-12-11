@@ -14,6 +14,25 @@ after it is provided.
 Completion means the approved, testable acceptance criteria have passed. It does not mean every
 possible failure has been eliminated.
 
+Use technical knowledge, repository evidence, and authoritative documentation as appropriate to
+resolve implementation details without asking the user to research them. Disclose non-critical
+defaults; verify factual claims and do not infer missing critical requirements or approvals.
+For authorized implementation, track requested phases and prerequisites in session state, marking
+work completed, pending, blocked, or explicitly deferred. After each phase or user response, continue
+directly to the next safe, authorized phase through PR publication and review. Progress updates,
+passing tests, and partial milestones are not stopping points; do not require the user to say "next."
+Finish independent authorized work even when another task is blocked. Before pausing, state the
+blocker, provide ordered scenario-specific manual steps and their expected results and side effects,
+and ask for the exact input needed to resume. After the response, continue the remaining phases.
+Do not wait indefinitely for external review or bypass any required approval, safety gate, or
+read-only restriction.
+
+After a controlled live test or other completed authorized change batch, immediately prepare the
+local branch-and-commit proposal. Obtain explicit approval of the source revision, new branch, file
+scope, and commit message; then create the branch, commit only the approved files, and verify the
+result. Continue to the PR phase without waiting for another prompt. Local commit approval does not
+authorize a push, PR creation, or merge; report policy restrictions and any outstanding checks.
+
 ## Scope and existing constraints
 
 - Apply the workflow to the [solution architect](../.github/agents/mule-solution-architect.agent.md)
@@ -141,6 +160,9 @@ blocker rather than starting or invoking the application.
 | Isolated MUnit failure | Diagnose, fix an approved defect, and rerun affected tests; report the actual result. |
 | Secure properties missing | List names and approved setup method, not values; wait for confirmation. |
 | Secure properties not required | Continue without an unnecessary credential prompt. |
+| An implementation detail is documented or discoverable | Resolve it from available evidence; ask the user only for decisions or information that remain necessary. |
+| A manual prerequisite blocks one task | Continue other authorized work, then give ordered steps, expected results, side effects, and the agent's next action. |
+| A phase passes or a user supplies requested input | Continue the next authorized phase without asking the user to prompt again. |
 | Runtime or safe test environment unavailable | Report the blocker; do not claim a runtime test passed. |
 | HTTP test authorized | Verify readiness, execute only the approved bounded request, and check response and side effects. |
 | Non-HTTP trigger | Validate the approved trigger; do not add an endpoint solely for testing. |
@@ -148,6 +170,7 @@ blocker rather than starting or invoking the application.
 | Repeated failure with no progress | Pause with evidence and options; do not loop indefinitely. |
 | In-scope checks pass | Report evidence and completion, distinguishing mocked and live results. |
 | Read-only review | Report findings without changing artifacts or running an unauthorized live test. |
+| PR publication or review is pending | Follow the publication approval gate; report pending human action and how to resume, without waiting indefinitely or claiming approval. |
 
 Use synthetic fixtures and a disposable non-production environment for workflow validation. Report
 each scenario as passed, failed, or not run; a written plan is not evidence that the agents executed it.
