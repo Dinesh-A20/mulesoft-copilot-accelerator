@@ -1,2 +1,4 @@
-/salesforce-pdf-api/
+
 /examples/
+/salesforce-pdf-api/**/bin/
+/salesforce-pdf-api/**/target/

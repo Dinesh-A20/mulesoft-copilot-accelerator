@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+    <error-handler name="common-error-handlers"
+                   doc:name="Handle Opportunity PDF failures"
+                   doc:description="ERR-01 ERR-02 ERR-03">
+        <on-error-propagate type="SALESFORCE:*" doc:name="Handle Salesforce failure">
+            <logger level="ERROR" message="Salesforce operation failed for Opportunity PDF event" doc:name="Log Salesforce Opportunity PDF failure"/>
+        </on-error-propagate>
+        <on-error-propagate type="JAVA:*" doc:name="Handle PDF rendering failure">
+            <logger level="ERROR" message="Opportunity PDF rendering failed" doc:name="Log Opportunity PDF rendering failure"/>
+        </on-error-propagate>
+        <on-error-propagate type="APP:OPPORTUNITY_DATA_INVALID" doc:name="Handle invalid Opportunity data">
+            <logger level="ERROR" message="Salesforce returned invalid Closed Won Opportunity data" doc:name="Log invalid Opportunity data"/>
+        </on-error-propagate>
+        <on-error-propagate type="ANY" doc:name="Handle unexpected Opportunity PDF failure">
+            <logger level="ERROR" message="Unexpected Opportunity PDF processing failure" doc:name="Log unexpected Opportunity PDF failure"/>
+        </on-error-propagate>
+    </error-handler>
+</mule>

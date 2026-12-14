@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+                          http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd">
+    <flow name="salesforce-opportunity-upload-flow"
+          doc:name="Upload PDF and link to Opportunity"
+          doc:description="DR-05 ERR-03">
+        <salesforce:create type="ContentVersion" config-ref="salesforce-config" doc:name="Create Salesforce PDF file">
+            <salesforce:records><![CDATA[#[[{
+                Title: vars.pdfFileName,
+                PathOnClient: vars.pdfFileName,
+                VersionData: vars.pdfBytes
+            }]]]]></salesforce:records>
+        </salesforce:create>
+        <choice doc:name="Validate Salesforce PDF creation result">
+            <when expression="#[((payload.items[0].successful default false) != true) or (payload.items[0].id == null)]">
+                <raise-error type="APP:SALESFORCE_WRITE_FAILED"
+                             description="Salesforce did not create the PDF file"
+                             doc:name="Raise failed Salesforce PDF creation"/>
+            </when>
+        </choice>
+        <set-variable variableName="contentVersionId" value="#[payload.items[0].id]" doc:name="Set ContentVersion ID"/>
+        <salesforce:query config-ref="salesforce-config" doc:name="Get linked Salesforce document ID">
+            <salesforce:salesforce-query><![CDATA[SELECT Id, ContentDocumentId FROM ContentVersion WHERE Id = ':contentVersionId']]></salesforce:salesforce-query>
+            <salesforce:parameters><![CDATA[#[{ contentVersionId: vars.contentVersionId }]]]></salesforce:parameters>
+        </salesforce:query>
+        <set-variable variableName="contentDocumentId"
+                      value="#[(payload as Array)[0].ContentDocumentId]"
+                      doc:name="Set Salesforce ContentDocument ID"/>
+        <choice doc:name="Validate Salesforce document ID">
+            <when expression="#[vars.contentDocumentId == null]">
+                <raise-error type="APP:SALESFORCE_WRITE_FAILED"
+                             description="Salesforce did not return a document ID for the created PDF"
+                             doc:name="Raise missing Salesforce document ID"/>
+            </when>
+        </choice>
+        <salesforce:create type="ContentDocumentLink" config-ref="salesforce-config" doc:name="Link PDF to Opportunity">
+            <salesforce:records><![CDATA[#[[{
+                LinkedEntityId: vars.opportunityId,
+                ContentDocumentId: vars.contentDocumentId,
+                ShareType: 'V',
+                Visibility: 'AllUsers'
+            }]]]]></salesforce:records>
+        </salesforce:create>
+        <choice doc:name="Validate Salesforce file link result">
+            <when expression="#[((payload.items[0].successful default false) != true) or (payload.items[0].id == null)]">
+                <raise-error type="APP:SALESFORCE_WRITE_FAILED"
+                             description="Salesforce did not link the PDF file to the Opportunity"
+                             doc:name="Raise failed Salesforce file link"/>
+            </when>
+        </choice>
+        <logger level="INFO" message="Opportunity PDF linked successfully" doc:name="Log Opportunity PDF link"/>
+    </flow>
+</mule>

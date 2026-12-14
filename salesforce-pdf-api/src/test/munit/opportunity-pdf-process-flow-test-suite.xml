@@ -1,0 +1,560 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xmlns:java="http://www.mulesoft.org/schema/mule/java"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+                          http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+                          http://www.mulesoft.org/schema/mule/java http://www.mulesoft.org/schema/mule/java/current/mule-java.xsd
+                          http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+    <munit:config name="opportunity-pdf-process-flow-test-suite"/>
+
+    <munit:test name="opportunity-pdf-process-flow-ignore-not-closed-won"
+                description="AC-01: ignore events that are not Closed Won transitions">
+        <munit:behavior>
+            <munit-tools:mock-when processor="salesforce:query">
+                <munit-tools:then-return><munit-tools:error typeId="SALESFORCE:CONNECTIVITY"/></munit-tools:then-return>
+            </munit-tools:mock-when>
+            <munit-tools:mock-when processor="salesforce:create">
+                <munit-tools:then-return><munit-tools:error typeId="SALESFORCE:CONNECTIVITY"/></munit-tools:then-return>
+            </munit-tools:mock-when>
+        </munit:behavior>
+        <munit:execution>
+            <set-variable variableName="opportunityId" value="006TEST"/>
+            <set-payload value="#[{ StageName: 'Negotiation', ChangeEventHeader: { changeType: 'UPDATE', changedFields: ['StageName'] } }]"/>
+            <flow-ref name="opportunity-pdf-process-flow"/>
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[payload]" is="#[MunitTools::notNullValue()]"/>
+        </munit:validation>
+    </munit:test>
+
+    <munit:test name="opportunity-pdf-process-flow-ignore-stage-field-change"
+                description="AC-01: ignore Closed Won payload when StageName did not change">
+        <munit:behavior>
+            <munit-tools:mock-when processor="salesforce:query">
+                <munit-tools:then-return><munit-tools:error typeId="SALESFORCE:CONNECTIVITY"/></munit-tools:then-return>
+            </munit-tools:mock-when>
+            <munit-tools:mock-when processor="salesforce:create">
+                <munit-tools:then-return><munit-tools:error typeId="SALESFORCE:CONNECTIVITY"/></munit-tools:then-return>
+            </munit-tools:mock-when>
+        </munit:behavior>
+        <munit:execution>
+            <set-variable variableName="opportunityId" value="006TEST"/>
+            <set-payload value="#[{ StageName: 'Closed Won', ChangeEventHeader: { changeType: 'UPDATE', changedFields: ['Amount'] } }]"/>
+            <flow-ref name="opportunity-pdf-process-flow"/>
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[payload]" is="#[MunitTools::notNullValue()]"/>
+        </munit:validation>
+    </munit:test>
+
+    <munit:test name="opportunity-pdf-process-flow-process-repeated-event"
+                description="AC-02 AC-03: wrapped and illustrative events are processed without duplicate suppression">
+        <munit:behavior>
+            <java:invoke-static class="org.mule.runtime.api.bulk.BulkItem" method="builder()" target="bulkItemBuilder"/>
+            <java:invoke class="org.mule.runtime.api.bulk.BulkItem$BulkItemBuilder" method="setRecordId(java.io.Serializable)"
+                         instance="#[vars.bulkItemBuilder]" target="bulkItemBuilder">
+                <java:args>#[{recordId: '068TEST'}]</java:args>
+            </java:invoke>
+            <java:invoke class="org.mule.runtime.api.bulk.BulkItem$BulkItemBuilder" method="setSuccessful(boolean)"
+                         instance="#[vars.bulkItemBuilder]" target="bulkItemBuilder">
+                <java:args>#[{successful: true}]</java:args>
+            </java:invoke>
+            <java:invoke-static class="org.mule.runtime.api.bulk.BulkOperationResult" method="builder()" target="bulkResultBuilder"/>
+            <java:invoke class="org.mule.runtime.api.bulk.BulkOperationResult$BulkOperationResultBuilder"
+                         method="addItem(org.mule.runtime.api.bulk.BulkItem$BulkItemBuilder)"
+                         instance="#[vars.bulkResultBuilder]" target="bulkResultBuilder">
+                <java:args>#[{recordResultBuilder: vars.bulkItemBuilder}]</java:args>
+            </java:invoke>
+            <java:invoke class="org.mule.runtime.api.bulk.BulkOperationResult$BulkOperationResultBuilder" method="build()"
+                         instance="#[vars.bulkResultBuilder]" target="createResult"/>
+            <munit-tools:mock-when processor="salesforce:query">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Query all Opportunity fields']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:payload value="#[[{Id: '006TEST', Name: 'Sample', StageName: 'Closed Won'}]]"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+            <munit-tools:mock-when processor="salesforce:create">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Create Salesforce PDF file']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:payload value="#[vars.createResult]"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+            <munit-tools:mock-when processor="salesforce:query">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Get linked Salesforce document ID']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:payload value="#[[{ContentDocumentId: '069TEST'}]]"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+            <munit-tools:mock-when processor="salesforce:create">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Link PDF to Opportunity']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:payload value="#[vars.createResult]"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+        </munit:behavior>
+        <munit:execution>
+            <set-payload value="#[{data: {payload: {StageName: 'Closed Won', ChangeEventHeader: {recordIds: ['006TEST'], changeType: 'UPDATE', changedFields: ['StageName']}}}, channel: '/data/OpportunityChangeEvent'}]"/>
+            <flow-ref name="salesforce-opportunity-closed-won-event-main"/>
+            <munit-tools:assert-that expression="#[vars.opportunityId]" is="#[MunitTools::equalTo('006TEST')]"/>
+            <set-payload value="#[{StageName: 'Closed Won', ChangeEventHeader: {recordIds: ['006TEST'], changeType: 'UPDATE', changedFields: ['StageName']}}]"/>
+            <flow-ref name="salesforce-opportunity-closed-won-event-main"/>
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:verify-call processor="salesforce:create" times="2">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Create Salesforce PDF file']"/>
+                </munit-tools:with-attributes>
+            </munit-tools:verify-call>
+            <munit-tools:verify-call processor="salesforce:create" times="2">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Link PDF to Opportunity']"/>
+                </munit-tools:with-attributes>
+            </munit-tools:verify-call>
+        </munit:validation>
+    </munit:test>
+
+    <munit:test name="opportunity-pdf-process-flow-does-not-retry-upload"
+                description="AC-07: failed Salesforce file creation is not automatically retried">
+        <munit:behavior>
+            <munit-tools:mock-when processor="salesforce:query">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Query all Opportunity fields']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:payload value="#[[{Id: '006TEST', Name: 'Sample', StageName: 'Closed Won'}]]"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+            <munit-tools:mock-when processor="salesforce:create">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Create Salesforce PDF file']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:error typeId="SALESFORCE:CONNECTIVITY"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+            <munit-tools:mock-when processor="salesforce:query">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Get linked Salesforce document ID']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:error typeId="SALESFORCE:CONNECTIVITY"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+            <munit-tools:mock-when processor="salesforce:create">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Link PDF to Opportunity']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:error typeId="SALESFORCE:CONNECTIVITY"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+        </munit:behavior>
+        <munit:execution>
+            <set-payload value="#[{StageName: 'Closed Won', ChangeEventHeader: {recordIds: ['006TEST'], changeType: 'UPDATE', changedFields: ['StageName']}}]"/>
+            <try>
+                <flow-ref name="salesforce-opportunity-closed-won-event-main"/>
+                <error-handler>
+                    <on-error-continue type="SALESFORCE:CONNECTIVITY" logException="false">
+                        <set-variable variableName="uploadFailureCaught" value="#[true]"/>
+                    </on-error-continue>
+                </error-handler>
+            </try>
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[vars.uploadFailureCaught default false]"
+                                     is="#[MunitTools::equalTo(true)]"/>
+            <munit-tools:verify-call processor="salesforce:create" times="1">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Create Salesforce PDF file']"/>
+                </munit-tools:with-attributes>
+            </munit-tools:verify-call>
+        </munit:validation>
+    </munit:test>
+
+    <munit:test name="opportunity-pdf-process-flow-does-not-retry-link"
+                description="AC-07: failed Salesforce file linking is not automatically retried">
+        <munit:behavior>
+            <munit-tools:mock-when processor="salesforce:query">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Query all Opportunity fields']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:payload value="#[[{Id: '006TEST', Name: 'Sample', StageName: 'Closed Won'}]]"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+            <munit-tools:mock-when processor="salesforce:create">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Create Salesforce PDF file']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:payload value="#[{items: [{id: '068TEST', successful: true}]}]"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+            <munit-tools:mock-when processor="salesforce:query">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Get linked Salesforce document ID']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:payload value="#[[{ContentDocumentId: '069TEST'}]]"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+            <munit-tools:mock-when processor="salesforce:create">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Link PDF to Opportunity']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:error typeId="SALESFORCE:CONNECTIVITY"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+        </munit:behavior>
+        <munit:execution>
+            <set-payload value="#[{StageName: 'Closed Won', ChangeEventHeader: {recordIds: ['006TEST'], changeType: 'UPDATE', changedFields: ['StageName']}}]"/>
+            <try>
+                <flow-ref name="salesforce-opportunity-closed-won-event-main"/>
+                <error-handler>
+                    <on-error-continue type="SALESFORCE:CONNECTIVITY" logException="false">
+                        <set-variable variableName="linkFailureCaught" value="#[true]"/>
+                    </on-error-continue>
+                </error-handler>
+            </try>
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[vars.linkFailureCaught default false]"
+                                     is="#[MunitTools::equalTo(true)]"/>
+            <munit-tools:verify-call processor="salesforce:create" times="1">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Create Salesforce PDF file']"/>
+                </munit-tools:with-attributes>
+            </munit-tools:verify-call>
+            <munit-tools:verify-call processor="salesforce:create" times="1">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Link PDF to Opportunity']"/>
+                </munit-tools:with-attributes>
+            </munit-tools:verify-call>
+        </munit:validation>
+    </munit:test>
+
+    <munit:test name="opportunity-pdf-process-flow-retries-salesforce-query-failure"
+                description="AC-05: retry a failed query, propagate failure, and do not upload">
+        <munit:behavior>
+            <munit-tools:mock-when processor="salesforce:query">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Query all Opportunity fields']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:error typeId="SALESFORCE:CONNECTIVITY"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+            <munit-tools:mock-when processor="salesforce:create">
+                <munit-tools:then-return><munit-tools:error typeId="SALESFORCE:CONNECTIVITY"/></munit-tools:then-return>
+            </munit-tools:mock-when>
+        </munit:behavior>
+        <munit:execution>
+            <set-payload value="#[{StageName: 'Closed Won', ChangeEventHeader: {recordIds: ['006TEST'], changeType: 'UPDATE', changedFields: ['StageName']}}]"/>
+            <try>
+                <flow-ref name="salesforce-opportunity-closed-won-event-main"/>
+                <error-handler>
+                    <on-error-continue type="MULE:RETRY_EXHAUSTED" logException="false">
+                        <set-variable variableName="queryFailureCaught" value="#[true]"/>
+                    </on-error-continue>
+                </error-handler>
+            </try>
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[vars.queryFailureCaught default false]"
+                                     is="#[MunitTools::equalTo(true)]"/>
+            <munit-tools:verify-call processor="salesforce:query" times="4">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Query all Opportunity fields']"/>
+                </munit-tools:with-attributes>
+            </munit-tools:verify-call>
+            <munit-tools:verify-call processor="salesforce:create" times="0"/>
+        </munit:validation>
+    </munit:test>
+
+    <munit:test name="opportunity-pdf-process-flow-retries-pdf-failure"
+                description="AC-06: retry failed PDF rendering, propagate failure, and do not upload">
+        <munit:behavior>
+            <munit-tools:mock-when processor="salesforce:query">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Query all Opportunity fields']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:payload value="#[[{Id: '006TEST', Name: 'Sample', StageName: 'Closed Won'}]]"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+            <munit-tools:mock-when processor="java:invoke">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Generate dynamic Opportunity PDF']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:error typeId="JAVA:INVOCATION"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+            <munit-tools:mock-when processor="salesforce:create">
+                <munit-tools:then-return><munit-tools:error typeId="SALESFORCE:CONNECTIVITY"/></munit-tools:then-return>
+            </munit-tools:mock-when>
+        </munit:behavior>
+        <munit:execution>
+            <set-payload value="#[{StageName: 'Closed Won', ChangeEventHeader: {recordIds: ['006TEST'], changeType: 'UPDATE', changedFields: ['StageName']}}]"/>
+            <try>
+                <flow-ref name="salesforce-opportunity-closed-won-event-main"/>
+                <error-handler>
+                    <on-error-continue type="MULE:RETRY_EXHAUSTED" logException="false">
+                        <set-variable variableName="renderFailureCaught" value="#[true]"/>
+                    </on-error-continue>
+                </error-handler>
+            </try>
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[vars.renderFailureCaught default false]"
+                                     is="#[MunitTools::equalTo(true)]"/>
+            <munit-tools:verify-call processor="java:invoke" times="4">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Generate dynamic Opportunity PDF']"/>
+                </munit-tools:with-attributes>
+            </munit-tools:verify-call>
+            <munit-tools:verify-call processor="salesforce:create" times="0"/>
+        </munit:validation>
+    </munit:test>
+
+    <munit:test name="opportunity-pdf-process-flow-rejects-missing-opportunity"
+                description="ERR-04: a missing Salesforce Opportunity fails without retrying or uploading">
+        <munit:behavior>
+            <munit-tools:mock-when processor="salesforce:query">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Query all Opportunity fields']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:payload value="#[[]]"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+            <munit-tools:mock-when processor="salesforce:create">
+                <munit-tools:then-return><munit-tools:error typeId="SALESFORCE:CONNECTIVITY"/></munit-tools:then-return>
+            </munit-tools:mock-when>
+        </munit:behavior>
+        <munit:execution>
+            <set-payload value="#[{StageName: 'Closed Won', ChangeEventHeader: {recordIds: ['006TEST'], changeType: 'UPDATE', changedFields: ['StageName']}}]"/>
+            <try>
+                <flow-ref name="salesforce-opportunity-closed-won-event-main"/>
+                <error-handler>
+                    <on-error-continue type="APP:OPPORTUNITY_DATA_INVALID" logException="false">
+                        <set-variable variableName="missingOpportunityCaught" value="#[true]"/>
+                    </on-error-continue>
+                </error-handler>
+            </try>
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[vars.missingOpportunityCaught default false]"
+                                     is="#[MunitTools::equalTo(true)]"/>
+            <munit-tools:verify-call processor="salesforce:query" times="1">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Query all Opportunity fields']"/>
+                </munit-tools:with-attributes>
+            </munit-tools:verify-call>
+            <munit-tools:verify-call processor="salesforce:create" times="0"/>
+        </munit:validation>
+    </munit:test>
+
+    <munit:test name="opportunity-pdf-process-flow-rejects-event-without-id"
+                description="ERR-04: reject a wrapped event without an Opportunity ID before any Salesforce call">
+        <munit:behavior>
+            <munit-tools:mock-when processor="salesforce:query">
+                <munit-tools:then-return><munit-tools:error typeId="SALESFORCE:CONNECTIVITY"/></munit-tools:then-return>
+            </munit-tools:mock-when>
+            <munit-tools:mock-when processor="salesforce:create">
+                <munit-tools:then-return><munit-tools:error typeId="SALESFORCE:CONNECTIVITY"/></munit-tools:then-return>
+            </munit-tools:mock-when>
+        </munit:behavior>
+        <munit:execution>
+            <set-payload value="#[{data: {payload: {StageName: 'Closed Won', ChangeEventHeader: {recordIds: [], changeType: 'UPDATE', changedFields: ['StageName']}}}}]"/>
+            <try>
+                <flow-ref name="salesforce-opportunity-closed-won-event-main"/>
+                <error-handler>
+                    <on-error-continue type="APP:INVALID_EVENT" logException="false">
+                        <set-variable variableName="invalidEventCaught" value="#[true]"/>
+                    </on-error-continue>
+                </error-handler>
+            </try>
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[vars.invalidEventCaught default false]"
+                                     is="#[MunitTools::equalTo(true)]"/>
+            <munit-tools:verify-call processor="salesforce:query" times="0"/>
+            <munit-tools:verify-call processor="salesforce:create" times="0"/>
+        </munit:validation>
+    </munit:test>
+
+    <munit:test name="salesforce-opportunity-upload-rejects-failed-create-result"
+                description="ERR-03: a failed Salesforce bulk item is not treated as a successful upload">
+        <munit:behavior>
+            <munit-tools:mock-when processor="salesforce:create">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Create Salesforce PDF file']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:payload value="#[{items: [{successful: false, id: null}]}]"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+            <munit-tools:mock-when processor="salesforce:query">
+                <munit-tools:then-return>
+                    <munit-tools:error typeId="SALESFORCE:CONNECTIVITY"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+        </munit:behavior>
+        <munit:execution>
+            <set-variable variableName="opportunityId" value="006TEST"/>
+            <set-variable variableName="pdfFileName" value="test.pdf"/>
+            <set-variable variableName="pdfBytes" value="#['test' as Binary]"/>
+            <try>
+                <flow-ref name="salesforce-opportunity-upload-flow"/>
+                <error-handler>
+                    <on-error-continue type="APP:SALESFORCE_WRITE_FAILED" logException="false">
+                        <set-variable variableName="writeFailureCaught" value="#[true]"/>
+                    </on-error-continue>
+                </error-handler>
+            </try>
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[vars.writeFailureCaught default false]" is="#[MunitTools::equalTo(true)]"/>
+            <munit-tools:verify-call processor="salesforce:create" times="1"/>
+            <munit-tools:verify-call processor="salesforce:query" times="0"/>
+        </munit:validation>
+    </munit:test>
+
+    <munit:test name="salesforce-opportunity-upload-rejects-missing-create-id"
+                description="ERR-03: a successful Salesforce result without an ID is not treated as an upload">
+        <munit:behavior>
+            <munit-tools:mock-when processor="salesforce:create">
+                <munit-tools:then-return>
+                    <munit-tools:payload value="#[{items: [{successful: true, id: null}]}]"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+        </munit:behavior>
+        <munit:execution>
+            <set-variable variableName="opportunityId" value="006TEST"/>
+            <set-variable variableName="pdfFileName" value="test.pdf"/>
+            <set-variable variableName="pdfBytes" value="#['test' as Binary]"/>
+            <try>
+                <flow-ref name="salesforce-opportunity-upload-flow"/>
+                <error-handler>
+                    <on-error-continue type="APP:SALESFORCE_WRITE_FAILED" logException="false">
+                        <set-variable variableName="writeFailureCaught" value="#[true]"/>
+                    </on-error-continue>
+                </error-handler>
+            </try>
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[vars.writeFailureCaught default false]" is="#[MunitTools::equalTo(true)]"/>
+            <munit-tools:verify-call processor="salesforce:create" times="1"/>
+            <munit-tools:verify-call processor="salesforce:query" times="0"/>
+        </munit:validation>
+    </munit:test>
+
+    <munit:test name="salesforce-opportunity-upload-rejects-failed-link-result"
+                description="ERR-03: a failed Salesforce link bulk item is not treated as success">
+        <munit:behavior>
+            <munit-tools:mock-when processor="salesforce:create">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Create Salesforce PDF file']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:payload value="#[{items: [{successful: true, id: '068TEST'}]}]"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+            <munit-tools:mock-when processor="salesforce:query">
+                <munit-tools:then-return>
+                    <munit-tools:payload value="#[[{ContentDocumentId: '069TEST'}]]"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+            <munit-tools:mock-when processor="salesforce:create">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Link PDF to Opportunity']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:payload value="#[{items: [{successful: false, id: null}]}]"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+        </munit:behavior>
+        <munit:execution>
+            <set-variable variableName="opportunityId" value="006TEST"/>
+            <set-variable variableName="pdfFileName" value="test.pdf"/>
+            <set-variable variableName="pdfBytes" value="#['test' as Binary]"/>
+            <try>
+                <flow-ref name="salesforce-opportunity-upload-flow"/>
+                <error-handler>
+                    <on-error-continue type="APP:SALESFORCE_WRITE_FAILED" logException="false">
+                        <set-variable variableName="linkFailureCaught" value="#[true]"/>
+                    </on-error-continue>
+                </error-handler>
+            </try>
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[vars.linkFailureCaught default false]" is="#[MunitTools::equalTo(true)]"/>
+            <munit-tools:verify-call processor="salesforce:create" times="1">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Link PDF to Opportunity']"/>
+                </munit-tools:with-attributes>
+            </munit-tools:verify-call>
+        </munit:validation>
+    </munit:test>
+
+    <munit:test name="salesforce-opportunity-upload-rejects-missing-document"
+                description="ERR-03: missing ContentDocumentId prevents file linking">
+        <munit:behavior>
+            <munit-tools:mock-when processor="salesforce:create">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Create Salesforce PDF file']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:payload value="#[{items: [{successful: true, id: '068TEST'}]}]"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+            <munit-tools:mock-when processor="salesforce:query">
+                <munit-tools:then-return>
+                    <munit-tools:payload value="#[[]]"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+            <munit-tools:mock-when processor="salesforce:create">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Link PDF to Opportunity']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:error typeId="SALESFORCE:CONNECTIVITY"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+        </munit:behavior>
+        <munit:execution>
+            <set-variable variableName="opportunityId" value="006TEST"/>
+            <set-variable variableName="pdfFileName" value="test.pdf"/>
+            <set-variable variableName="pdfBytes" value="#['test' as Binary]"/>
+            <try>
+                <flow-ref name="salesforce-opportunity-upload-flow"/>
+                <error-handler>
+                    <on-error-continue type="APP:SALESFORCE_WRITE_FAILED" logException="false">
+                        <set-variable variableName="missingDocumentCaught" value="#[true]"/>
+                    </on-error-continue>
+                </error-handler>
+            </try>
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[vars.missingDocumentCaught default false]" is="#[MunitTools::equalTo(true)]"/>
+            <munit-tools:verify-call processor="salesforce:create" times="0">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="doc:name" whereValue="#['Link PDF to Opportunity']"/>
+                </munit-tools:with-attributes>
+            </munit-tools:verify-call>
+        </munit:validation>
+    </munit:test>
+</mule>

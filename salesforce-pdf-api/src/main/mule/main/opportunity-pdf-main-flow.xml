@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+                          http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd">
+    <flow name="salesforce-opportunity-closed-won-event-main"
+          doc:name="Receive Opportunity Closed Won change event"
+          doc:description="FR-01 FR-02 FR-03">
+        <salesforce:replay-channel-listener
+            config-ref="salesforce-config"
+            streamingChannel="${salesforce.cdc.channel}"
+            replayOption="ONLY_NEW"
+            doc:name="Listen for Opportunity Change events"/>
+        <set-variable variableName="correlationId" value="#[correlationId]" doc:name="Preserve event correlation ID"/>
+        <set-payload value="#[payload.data.payload default payload]" doc:name="Unwrap Salesforce change event"/>
+        <set-variable variableName="opportunityId"
+                      value="#[payload.ChangeEventHeader.recordIds[0] default payload.Id]"
+                      doc:name="Set Opportunity record ID"/>
+        <choice doc:name="Validate Opportunity event identity">
+            <when expression="#[vars.opportunityId == null or isEmpty(vars.opportunityId as String)]">
+                <raise-error type="APP:INVALID_EVENT"
+                             description="Opportunity event does not contain a record ID"
+                             doc:name="Reject Opportunity event without record ID"/>
+            </when>
+        </choice>
+        <flow-ref name="opportunity-pdf-process-flow" doc:name="Process Closed Won Opportunity"/>
+        <error-handler ref="common-error-handlers"/>
+    </flow>
+</mule>
