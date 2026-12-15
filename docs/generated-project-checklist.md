@@ -6,6 +6,7 @@
 - [ ] Maven project builds reproducibly.
 - [ ] One authored `src/main/mule` per app. New and changed XML uses `main/`, `implementation/`, or `config/` according to its responsibility; generated build copies are not source roots.
 - [ ] Every connector source, operation and Logger has an action-specific Studio `doc:name`; shared behavior is extracted by capability and the entry-to-implementation path is tested with only external boundaries mocked.
+- [ ] Newly generated Logger expressions and isolated-runtime output follow the [logging standard](../.github/instructions/logging.instructions.md#generated-logger-presentation); collector compatibility is checked where authorized and available, or reported unverified.
 - [ ] Secure properties and TLS are configured.
 - [ ] No credentials or private values are source-controlled.
 - [ ] DataWeave mappings cover null, date, and boundary cases.
