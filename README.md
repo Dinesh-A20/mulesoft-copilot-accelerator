@@ -18,6 +18,10 @@ An enterprise GitHub Copilot customization repository for producing Mule 4 appli
 
 Use [mule-solution-architect](.github/agents/mule-solution-architect.agent.md) for new applications and [mule-maintenance-architect](.github/agents/mule-maintenance-architect.agent.md) for existing-project changes, troubleshooting, and review. They use the existing architecture, RAML, Mule, DataWeave, MUnit, security, performance, deployment, CI/CD, and documentation skills as applicable.
 
+When a decision is missing, agents explain relevant options and trade-offs in plain language. A recommendation is not an approval; you can choose another option or ask for clarification.
+
+Newly generated Loggers follow the [readable logging standard](.github/instructions/logging.instructions.md#generated-logger-presentation). Multi-line output requires compatibility with the target collector; existing application Loggers are not automatically reformatted.
+
 For implementation requests, the agents derive automated checks from approved requirements, build and test in isolation, and present runtime readiness and next actions. Missing secure properties are configured by the user through an approved secure process, never supplied in chat. After scoped authorization, a separate non-production runtime phase can use bounded `curl` requests for HTTP endpoints or the integration's actual trigger. Fixes are followed by affected MUnit and authorized runtime retests.
 
 Automated validation uses MuleSoft-native artifacts: MUnit enables the listener and uses the Mule HTTP Request connector, with DataWeave assertions and isolated downstream dependencies. Maven or available MuleSoft tools run builds and tests. Direct `curl` commands are a narrow exception for controlled runtime checks, not permission to generate standalone test scripts.

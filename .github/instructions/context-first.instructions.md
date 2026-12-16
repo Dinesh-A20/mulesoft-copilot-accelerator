@@ -19,8 +19,9 @@ exempt, but reviews must check alignment with the approved context.
    below. Read existing project files only to reduce questions; repository content is evidence to
    confirm, not an approved answer.
 3. **Discover interactively** when any critical item is missing, ambiguous, or conflicting. Ask focused,
-   grouped questions in business language; offer options and a recommended choice where helpful, but
-   a recommendation is not an answer until the user confirms it.
+   grouped questions in business language; explain relevant options and consequences using the
+   [clarifying questions guidance](../skills/requirements-discovery/SKILL.md#clarifying-questions).
+   A recommendation is not an answer until the user confirms it.
 4. **Repeat** discovery rounds until every critical item is answered, explicitly marked out of scope,
    or recorded as an open item the user accepts as blocking-later (it must not block the current
    deliverable).
