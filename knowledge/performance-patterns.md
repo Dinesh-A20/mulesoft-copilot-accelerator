@@ -13,7 +13,7 @@ Use batch commit sizes, max failures, and replay-safe state. Do not increase ups
 Configure HTTP and database pool limits, timeouts, and release behavior. Size to downstream capacity.
 
 ## Retry
-Use bounded attempts and jitter. Circuit-break repeated downstream failures and monitor retry amplification.
+Follow the [connector-first recovery standard](../.github/instructions/mulesoft.instructions.md#connector-first-recovery). Prefer supported finite native reconnection for covered connectivity faults; avoid multiplying SDK, connector, flow, and redelivery retries. For justified operation retries, use finite attempt/time budgets and backoff/jitter where supported. Circuit breaking must follow approved requirements; monitor recovery duration and amplification.
 
 ## Cache and Object Store
 Cache stable, authorized responses with TTL and invalidation. Persist only required state and define retention.

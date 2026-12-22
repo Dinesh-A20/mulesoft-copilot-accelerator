@@ -5,6 +5,8 @@ description: Designs and generates CloudHub 2.0 deployments with secure, resilie
 
 # CloudHub Deployment
 
+Before generating or changing CloudHub configuration or deployment actions, enforce the [LLD approval gate](../../instructions/context-first.instructions.md#low-level-design-approval-gate): verify the approved context and matching approved `flow-design.md` cover the request. Design-only topology and property tables may precede design approval; retain separate deployment authorization.
+
 ## Trigger Conditions
 - CloudHub 2.0 is the approved runtime target.
 - Environment replicas, HA, autoscaling, or public endpoints must be designed.

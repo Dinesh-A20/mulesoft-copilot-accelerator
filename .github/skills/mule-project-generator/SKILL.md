@@ -5,6 +5,8 @@ description: Scaffolds Maven Mule 4 projects with modular flows, global configs,
 
 # Mule Project Generator
 
+Before scaffolding or changing technical artifacts, enforce the [LLD approval gate](../../instructions/context-first.instructions.md#low-level-design-approval-gate): verify both the approved context and matching approved `flow-design.md`, including versions and requested scope. If either is invalid, return to discovery/design without creating POM, artifact metadata, properties, or Mule files.
+
 ## Trigger Conditions
 - A new Mule application is approved from architecture and RAML artifacts.
 - Existing project structure must align to enterprise accelerator conventions.
@@ -13,9 +15,9 @@ description: Scaffolds Maven Mule 4 projects with modular flows, global configs,
 1. Confirm `<project-root>/project-context.md` is `Approved`; derive artifact ID, domain, layer, API version, and runtime requirements from it. Stop and return to requirements-discovery if it is missing, draft, or does not cover the request.
 2. Generate Maven project and mule-artifact metadata.
    Resolve paths from the target `pom.xml`, not the current editor folder. Reuse exactly one authored `src/main/mule` root; generate entries in `main/`, business/shared/error modules in `implementation/`, and globals in `config/`, including when enhancing a legacy application. Never clone `target/` or append a second source path.
-3. Inventory filenames, registered flow/subflow names, responsibilities, and references using the [mandatory modular project layout](../../instructions/mulesoft.instructions.md#mandatory-modular-project-layout). Scaffold one thin `main-flow.xml` containing APIKit routing flows, dedicated business-flow XML files, capability-grouped common subflows, and separate configuration/error-handler files.
+3. Inventory filenames, registered flow/subflow names, responsibilities, and references using the [mandatory modular project layout](../../instructions/mulesoft.instructions.md#mandatory-modular-project-layout). Before scaffolding, apply the [implementation extraction criteria](../../instructions/mulesoft.instructions.md#implementation-module-extraction); record each implementation module's requirement IDs, callers, and extraction rationale. Scaffold one thin `main-flow.xml` containing APIKit routing flows, dedicated business-flow XML files, and only the shared-subflow/configuration/error-handler files actually needed.
 4. Add secure/environment properties and APIKit routes.
-5. Add connector dependencies and policy configuration placeholders.
+5. Add connector dependencies and policy configuration placeholders. Before generating each external connection, complete the [connector-first recovery assessment](../../instructions/mulesoft.instructions.md#connector-first-recovery) for its pinned version and operation; prefer supported native reconnection over repeated flow retries.
 6. Generate build scripts and project documentation.
 7. Ensure all generated XML modules are loaded (including explicit `mule-artifact.json` config lists), validate against the pinned connector schemas, compile with the project's Mule Maven Plugin, and run MUnit across the orchestration path before declaring the project complete.
 
@@ -25,7 +27,7 @@ description: Scaffolds Maven Mule 4 projects with modular flows, global configs,
 - `pom.xml` and `mule-artifact.json`
 - Properties and secure properties scaffolds
 - Build and run instructions
-- File/flow responsibility inventory and main-to-business reference map
+- File/flow responsibility inventory with requirement IDs, callers, extraction rationale, and main-to-business reference map
 
 ## Validation Rules
 - Project builds on supported Mule and JDK versions.

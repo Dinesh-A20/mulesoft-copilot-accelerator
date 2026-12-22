@@ -5,6 +5,8 @@ description: Generates DataWeave 2.0 mappings, reusable modules, schemas, and ma
 
 # DataWeave Generator
 
+Before generating or changing DataWeave, schemas, fixtures, or tests, enforce the [LLD approval gate](../../instructions/context-first.instructions.md#low-level-design-approval-gate): verify the approved context and matching approved `flow-design.md` cover the request. Before design approval, document mapping rules in design tables only.
+
 ## Trigger Conditions
 - Source and target models require field or format transformation.
 - Data normalization or enrichment is required.

@@ -5,6 +5,8 @@ description: Generates RAML 1.0 contracts, resources, types, traits, examples, a
 
 # RAML Generator
 
+Before generating or changing RAML, fragments, or examples, enforce the [LLD approval gate](../../instructions/context-first.instructions.md#low-level-design-approval-gate): verify the approved context and matching approved `flow-design.md` cover the request. Before design approval, describe contracts in design tables only.
+
 ## Trigger Conditions
 - API contract design starts from business requirements.
 - Existing RAML is incomplete or needs enterprise traits/fragments.

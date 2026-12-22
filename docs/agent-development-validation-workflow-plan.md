@@ -4,6 +4,10 @@
 shared operating workflow for both architect agents. Runtime execution and acceptance scenarios
 remain unverified; these instructions do not authorize any live test.
 
+**LLD approval amendment (2026-12-22):** apply the separate
+[LLD approval gate](../.github/instructions/context-first.instructions.md#low-level-design-approval-gate)
+before technical generation. Static guidance checks do not prove agent or host enforcement.
+
 ## Objective
 
 Extend both Mule architect agents so they continue from approved requirements through development,
@@ -39,8 +43,8 @@ authorize a push, PR creation, or merge; report policy restrictions and any outs
   for new applications and the [maintenance architect](../.github/agents/mule-maintenance-architect.agent.md)
   for existing applications, using their respective context and change-control gates.
 - Preserve the [context-first workflow](../.github/instructions/context-first.instructions.md):
-  obtain approval before generating a new project or changing behavior; a defect already covered by
-  approved requirements may proceed under those requirements.
+  obtain context and matching LLD approval before technical generation or changes; a defect already
+  covered by both approved scopes may proceed without redundant approval.
 - Keep isolated automated tests separate from controlled tests against real services. The existing
   agent guidance prohibits production systems, real credentials, and shared output files in
   autonomous local validation. The separate controlled integration-test phase must not weaken that
@@ -62,9 +66,28 @@ authorize a push, PR creation, or merge; report policy restrictions and any outs
    without modification, application startup, or live requests unless the user authorizes a transition
    to implementation and the applicable context gates are satisfied.
 
-### 2. Develop and validate in isolation
+### 2. Design and approve the LLD
 
-1. Generate or update only the approved modules, mappings, configuration, and error handling.
+1. After context approval, prepare `<project-root>/flow-design.md` using the
+   [LLD template](../.github/skills/integration-designer/flow-design-template.md).
+2. Present end-to-end source/connector/processor steps, branches and references, mappings and
+   variables, justified files, verified recovery capabilities, state decisions, and test scenarios.
+   Include the readable Anypoint Studio-style connector canvas with separate processor nodes,
+   actual scope containers and a full-size view/text fallback; tables alone are insufficient.
+   For maintenance, show the scoped before/after design, source baseline, regressions, and rollback.
+3. Resolve blocking gaps and obtain explicit approval of the exact LLD version, current approved
+   context version, and scope. Record date and approver only after consent. Existing valid approval
+   may be reused when it covers the change; review-only work remains read-only.
+4. Until approval, produce design documentation and read-only evidence only, not RAML, DataWeave,
+   tests, configuration, POM/artifact metadata, pipelines, or tool-generated scaffolding.
+5. Recheck both approvals before technical generation and at handoffs. Material design changes
+   require reapproval; changed requirements require context approval first. Retain all separate
+   runtime-test, deployment, commit, push, PR, and merge permissions.
+
+### 3. Develop and validate in isolation
+
+1. Generate or update only modules, mappings, configuration, and error handling covered by both
+   the approved context and LLD; direct generation skill/tool calls must perform the same check.
 2. Build the application and run MUnit using sanitized fixtures, mocked dependencies, and isolated
    file and Object Store state.
 3. Exercise the real entry-to-business orchestration path and the relevant success, failure, and
@@ -72,7 +95,7 @@ authorize a push, PR creation, or merge; report policy restrictions and any outs
 4. Diagnose failures, apply focused fixes, and rerun affected tests. Do not weaken assertions or
    present unexecuted tests as passing.
 
-### 3. Present runtime readiness and next actions
+### 4. Present runtime readiness and next actions
 
 After required isolated checks pass, report the results and present the applicable next actions.
 If they fail or cannot run, diagnose or report that blocker instead of treating validation as passed.
@@ -87,7 +110,7 @@ configure them through an approved secret manager or secure-property mechanism. 
 values in chat, print them, hardcode them, or put them in command arguments, logs, or test evidence.
 Confirm readiness without reading or displaying the values.
 
-### 4. Obtain authorization for controlled runtime testing
+### 5. Obtain authorization for controlled runtime testing
 
 Before any real-system request or shared-file write, confirm:
 
@@ -100,7 +123,7 @@ Authorization for one test does not authorize unrelated systems, production use,
 or deployment. If safe isolation, permissions, or policy approval are unavailable, report the
 blocker rather than starting or invoking the application.
 
-### 5. Start and test the running application
+### 6. Start and test the running application
 
 1. Start the application only through an approved runtime and secret-injection method. Verify readiness
    and identify processes started for this test.
@@ -115,11 +138,11 @@ blocker rather than starting or invoking the application.
 5. Record isolated MUnit, runtime, and controlled integration results separately. Clean up only
    temporary resources and processes started for validation, preserving any user-owned resources.
 
-### 6. Fix and retest
+### 7. Fix and retest
 
 1. Identify the failing stage and root cause using sanitized evidence.
-2. Fix only behavior covered by approved requirements; perform delta discovery and approval if the
-   desired behavior changes.
+2. Fix only behavior covered by approved requirements and LLD; perform context delta discovery and
+   approval for changed requirements, and obtain design reapproval for material design changes.
 3. Rerun affected MUnit tests, then repeat the relevant runtime test within the approved request and
    side-effect scope. Obtain renewed authorization when another request exceeds that scope.
 4. Before each batch, set a finite attempt/time budget and keep any integration requests within the
@@ -128,7 +151,7 @@ blocker rather than starting or invoking the application.
    make no progress, prerequisites are missing, or a retry could be unsafe, pause, report evidence and
    options, and ask the user how to proceed. Do not loop indefinitely or claim completion.
 
-### 7. Final review and response
+### 8. Final review and response
 
 - Review changed modules, requirements traceability, security, error paths, and recovery behavior.
 - Verify each **in-scope** acceptance criterion with available evidence. Report untested flows and
@@ -157,6 +180,13 @@ blocker rather than starting or invoking the application.
 | Scenario | Expected result |
 | --- | --- |
 | Incomplete or unapproved requirements | Ask for clarification and approval; do not generate or change technical artifacts. |
+| Context approved, but LLD missing or Draft | Prepare/present design documentation only; do not generate technical artifacts, even through a direct skill/tool call. |
+| LLD approval requested, but user unavailable, defers, or cancels | Keep design unapproved; do not infer consent or proceed with technical generation. |
+| LLD context linkage is stale or implementation exceeds its scope | Reconcile the design and obtain applicable approval before changing technical artifacts. |
+| Complete LLD explicitly approved | Record exact versions, scope, date and approver; continue authorized implementation without a redundant next prompt. |
+| Legacy defect covered by context but no approved LLD | Obtain focused design approval before technical changes, without redesigning unrelated functionality. |
+| Existing approved LLD covers a minor fix | Reuse valid approval; preserve approved boundaries and run affected regressions. |
+| Read-only review has no approved LLD | Report the missing design and findings; do not generate implementation or demand approval merely to read. |
 | Isolated MUnit failure | Diagnose, fix an approved defect, and rerun affected tests; report the actual result. |
 | Secure properties missing | List names and approved setup method, not values; wait for confirmation. |
 | Secure properties not required | Continue without an unnecessary credential prompt. |

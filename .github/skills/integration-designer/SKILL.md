@@ -16,7 +16,27 @@ description: Produces enterprise integration decomposition, interaction patterns
 3. Select request-response, event, batch, streaming, or callback interactions.
 4. Define message, file, API, database, and connector endpoints.
 5. Specify sequencing, idempotency, retries, timeout, replay, and dead-letter behavior.
-6. Produce interface and sequence documentation, plus a file/flow responsibility map using the [mandatory modular project layout](../../instructions/mulesoft.instructions.md#mandatory-modular-project-layout).
+6. Produce interface and sequence documentation, plus a file/flow responsibility map using the [mandatory modular project layout](../../instructions/mulesoft.instructions.md#mandatory-modular-project-layout). Apply the [implementation extraction criteria](../../instructions/mulesoft.instructions.md#implementation-module-extraction) first; record requirement IDs, responsibility, callers, and a concrete extraction rationale per implementation module.
+7. Prepare `<project-root>/flow-design.md` from the [LLD template](./flow-design-template.md), following the [LLD approval gate](../../instructions/context-first.instructions.md#low-level-design-approval-gate). Show each source/connector operation and core/EE processor, input/output/media type, variables, conditions, references, mappings, error scope, side effects, recovery/state design, and final outcome. For maintenance, show the affected before/after flow, baseline, regression scope, and rollback.
+8. Resolve blocking gaps, present the complete LLD, and obtain explicit approval of its exact version, linked approved context version, and scope before handing off to generation. Record approval metadata only after consent. While Draft, produce design documentation only, not executable artifacts or tool scaffolding.
+
+### Studio-style connector canvas
+
+- As part of step 7, draw a separate lane per actual flow/subflow and named handler, with
+  left-to-right execution and one node per connector source/operation or core/EE processor.
+  Include meaningful `doc:name` labels (or keyed labels/tooltips), exact operation types,
+  configuration references, branch conditions, and registered Flow Reference targets.
+- Draw actual nested containers for Until Successful, Try, For Each, and other scopes when
+  present; preserve their child processors and local error boundaries. Show ordered handler
+  routes and distinguish annotations/return paths from real processors. Do not invent scopes,
+  connectivity, state, or extra flows to make a diagram resemble a template.
+- Embed a self-contained static SVG when needed for reliable Markdown display, with a
+  full-size link, legend, accessible description, and text-lane fallback. Mermaid can add
+  a logical overview but is not a substitute for a readable connector-level canvas.
+- Verify nodes, labels, order, references, branches, and scope membership against the source
+  baseline for maintenance or the explicit proposed sequence for a new app. Mark the view
+  Studio-style, not an actual screenshot or verified Studio import; do not start a runtime to
+  draw it or claim planned nodes already exist.
 
 ## Expected Outputs
 - Capability and system context model
@@ -24,13 +44,18 @@ description: Produces enterprise integration decomposition, interaction patterns
 - Sequence or event-flow diagram
 - NFR, retry, and failure matrix
 - Recommended API-led decomposition
+- Project-local `flow-design.md` with component-level diagrams, connector inventory, step tables, traceability, open decisions, and explicit approval metadata
+- Embedded Studio-style connector canvas, full-size view and text fallback; local SVG asset only when needed for rendering
 
 ## Validation Rules
 - Every interface has owner, contract, security, and SLA.
 - Side-effect operations are idempotent or guarded.
 - Failure and replay behavior is explicit.
 - Volume assumptions are measurable.
+- The LLD is implementation-ready only when its required decisions and evidence are complete and its approval matches the current context and scope. A worked example, context approval, or unavailable user is not design approval.
+- Reject an LLD whose only visual is a business-level diagram or whose canvas hides processors, misplaces retry/error boundaries, or differs materially from its step tables/reference map.
 - Designs require one `main-flow.xml` containing the orchestration entry and APIKit resource routing flows, dedicated per-business-flow XML files, capability-grouped shared subflows, separate configuration files, and a shallow `flow-ref` call graph. Preserve APIKit dispatch and independent source semantics.
 
 ## Supporting Artifacts
 - Use `interface-catalog-template.md` for deliverables.
+- Use [flow-design-template.md](./flow-design-template.md) for the approval-ready LLD; see the [illustrative worked example](../../../docs/low-level-flow-design-example.md) for presentation only, not project requirements.

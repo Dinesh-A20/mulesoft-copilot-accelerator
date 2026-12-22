@@ -12,10 +12,10 @@ description: Orchestrates requirements analysis through architecture, contracts,
 
 ## Workflow Steps
 1. **Approve context**: invoke requirements-discovery; run interactive discovery until no critical gap remains and obtain explicit approval of `<project-root>/project-context.md`. Stop here while it is `Draft`. All later steps use only the approved context.
-2. **Design architecture**: invoke integration-designer and api-led-designer; record assumptions and ADRs.
-3. **Design APIs**: define ownership, contracts, versioning, and dependencies.
+2. **Design architecture**: invoke integration-designer and api-led-designer as applicable; prepare design documentation only and distinguish evidence from unresolved decisions.
+3. **Design and approve LLD**: define component sequences, connector operations, contracts/mappings as tables, justified files, recovery/state, and tests in `<project-root>/flow-design.md`. Follow the [LLD approval gate](../../instructions/context-first.instructions.md#low-level-design-approval-gate): obtain explicit approval of the exact design/context versions and scope before step 4 or any other technical generation.
 4. **Generate RAML**: invoke raml-generator and validate fragments/examples.
-5. **Generate project**: invoke mule-project-generator and enforce the [mandatory modular layout](../../instructions/mulesoft.instructions.md#mandatory-modular-project-layout): APIKit entry and resource routing flows together in `main-flow.xml`, dedicated per-business-flow XML files, grouped common subflows, separate configurations, and explicit `flow-ref` delegation.
+5. **Generate project**: invoke mule-project-generator and enforce the [mandatory modular layout](../../instructions/mulesoft.instructions.md#mandatory-modular-project-layout): APIKit entry and resource routing flows together in `main-flow.xml`, dedicated per-business-flow XML files, grouped common subflows, separate configurations, and explicit `flow-ref` delegation. Apply the [implementation extraction criteria](../../instructions/mulesoft.instructions.md#implementation-module-extraction) before creating flows; example layouts and skill output lists are not mandatory file lists.
 6. **Generate mappings**: invoke dataweave-generator for source/target and reusable transformations.
 7. **Generate error handling**: invoke error-handling-generator for normalization, retries, and replay.
 8. **Generate tests**: invoke munit-generator for success, negative, edge, timeout, and downstream failures.
@@ -31,6 +31,7 @@ description: Orchestrates requirements analysis through architecture, contracts,
 
 ## Expected Outputs
 - Approved Project Context Instruction
+- Approved component-level LLD in `flow-design.md`, linked to the approved context version
 - Requirements traceability matrix
 - Architecture and API-led design
 - RAML and reusable fragments
@@ -46,7 +47,7 @@ description: Orchestrates requirements analysis through architecture, contracts,
 - Check the generated or enhanced app against `salesforce-pdf-api`: one authored Mule root with `main/`, `implementation/`, and `config/`. Require action-specific connector and Logger `doc:name` labels and MUnit evidence for the changed orchestration.
 - Validate newly generated Logger expressions and isolated-runtime output against the [shared logging standard](../../instructions/logging.instructions.md#generated-logger-presentation); report collector compatibility separately and do not claim unrun checks passed.
 - Distinguish physical duplicate source trees from Studio source-folder entries and their physical parents. Never delete `src/main` or exclude required source resources to simplify Package Explorer; use view filters for presentation-only requests and preserve normal Maven/MUnit build mirrors.
-- Generation does not start until the Project Context Instruction is `Approved`; no critical requirement is assumed.
+- Technical generation does not start until the Project Context and matching LLD are both `Approved`; recheck validity at handoffs and do not assume critical requirements or approval.
 - Every requirement ID maps to implementation, tests, and documentation, or to an explicit user-approved gap; no artifact implements untraced behavior.
 - Project builds and MUnit suite completes or failure evidence is returned.
 - New and modified flows must satisfy the mandatory modular layout, including safe extraction of touched business flows, consolidation of APIKit routes in main, loaded XML modules, and resolved cross-file references. Do not mark generation complete for a monolithic implementation.

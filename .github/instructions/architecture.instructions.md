@@ -11,6 +11,7 @@ Architecture decisions, API decomposition, application boundaries, integrations,
 
 ## Mandatory Standards
 - Start every design from an approved Project Context Instruction produced under the [context-first workflow](./context-first.instructions.md). Do not design from unconfirmed assumptions; return to discovery for any critical gap.
+- Produce a connector/processor-level `flow-design.md` and obtain separate explicit approval under the [LLD approval gate](./context-first.instructions.md#low-level-design-approval-gate) before technical artifacts. While design is Draft, describe contracts and mappings in design tables rather than generating RAML or DataWeave.
 - Decompose solutions into Experience, Process, and System APIs with explicit ownership.
 - Use RAML 1.0 first and version published contracts.
 - Isolate system-of-record credentials and endpoints behind System APIs.
@@ -20,6 +21,7 @@ Architecture decisions, API decomposition, application boundaries, integrations,
 - Include idempotency, retry, timeout, circuit breaker, and back-pressure behavior.
 - Use ADRs for significant decisions.
 - Require the [mandatory modular Mule project layout](./mulesoft.instructions.md#mandatory-modular-project-layout): one `main-flow.xml` containing the listener and APIKit routing flows, one business flow per dedicated XML file, grouped reusable common subflows, configuration-only XML files, and `flow-ref` delegation. Apply this to new projects and every new or modified flow.
+- Apply the [implementation extraction criteria](./mulesoft.instructions.md#implementation-module-extraction) before selecting flows: document each module's requirement IDs, responsibility, callers, and extraction rationale; do not split cohesive operations into technical-step files.
 
 ## Naming Conventions
 - Use the reference application's `main/`, `implementation/`, and `config/` placement under one Mule source root. Keep independent sources independent and extract reusable behavior by capability, not into a generic utilities flow.

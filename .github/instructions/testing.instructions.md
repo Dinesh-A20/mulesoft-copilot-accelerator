@@ -18,7 +18,7 @@ MUnit suites, mocks, assertions, fixtures, test data, coverage, and CI test beha
 - Enforce coverage thresholds in CI.
 - Never access production systems from tests.
 - For new or modified flows, test the [mandatory modular layout's](./mulesoft.instructions.md#mandatory-modular-project-layout) orchestration path through the real business modules, without mocking internal `flow-ref` calls in that integration test. Verify the requested APIKit route delegates to its business flow without invoking unrelated operations; external systems remain mocked.
-- After splitting XML files, run the Mule build and affected MUnit regressions to verify configuration loading, cross-file references, APIKit dispatch, response contracts, side effects, and error propagation are preserved.
+- After splitting or consolidating XML files, run the Mule build and affected MUnit regressions to verify configuration loading, cross-file references, APIKit dispatch, response contracts, side effects, and error propagation are preserved.
 
 ## Naming Conventions
 - Suites: `<flow-or-config>-test-suite.xml`.

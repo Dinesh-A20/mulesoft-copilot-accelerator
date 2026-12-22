@@ -5,6 +5,8 @@ description: Generates environment promotion, Maven deployment, CloudHub 2.0, Ru
 
 # Deployment Generator
 
+Before generating or changing properties, deployment descriptors, or executable promotion assets, enforce the [LLD approval gate](../../instructions/context-first.instructions.md#low-level-design-approval-gate): verify the approved context and matching approved `flow-design.md` cover the request. Design-only topology and configuration tables may precede design approval; neither approval authorizes deployment.
+
 ## Trigger Conditions
 - A Mule project requires environment promotion.
 - Runtime target or deployment topology is approved.
