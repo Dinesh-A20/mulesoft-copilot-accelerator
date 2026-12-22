@@ -41,12 +41,17 @@ Every project creation and modification starts from a plain business request. Un
 2. Asks grouped follow-up questions until no critical gap remains; it never assumes critical answers.
 3. Generates `<project-root>/project-context.md` from the
    [template](.github/skills/requirements-discovery/project-context-template.md) and asks you to approve it.
-4. Prepares `<project-root>/flow-design.md` from the
+4. After context approval, prepares `<project-root>/flow-design.md` and the mandatory
+   `<project-root>/flow-design-studio-canvas.svg` from the
    [LLD template](.github/skills/integration-designer/flow-design-template.md), showing the end-to-end
    connector/processor sequence, mappings, justified files, recovery/state design, and test plan.
    The LLD includes an Anypoint Studio-style connector canvas: individual processor nodes,
-   flow lanes, actual branches/references and scope boundaries, plus a full-size view and text
-   fallback (local static SVG when needed), not only business-level boxes.
+   flow lanes, actual branches/references and scope containers with individual child processors.
+   The self-contained SVG is embedded with relative image/full-size links, a legend, accessible
+   description and text fallback. Mermaid is supplementary, never a replacement for this file.
+   File existence, SVG parsing, readable target-preview rendering and fidelity to the LLD are
+   checked before requesting approval. Missing SVG, broken links, unreadable rendering or unavailable
+   preview verification blocks the approval handoff and code generation.
    Presents the complete LLD for separate explicit approval of its version and linked context.
 5. Generates RAML, flows, DataWeave, MUnit, configuration, deployment assets, and implementation
    documentation only within both approved scopes, with requirement traceability.

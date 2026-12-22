@@ -29,14 +29,24 @@ affected before/after design and distinguish unchanged behavior.
 
 ### Anypoint Studio-style connector canvas
 
-Embed the connector-level canvas here, with a labeled lane per actual flow/subflow and handler.
+After context approval, always create `flow-design-studio-canvas.svg` beside this document,
+before requesting LLD approval. Embed that file here, with a labeled lane per actual flow/subflow and handler.
 Use one source, connector operation, or core/EE processor per node, meaningful Studio labels,
 operation types, config references, branch labels and registered Flow Reference targets.
 Draw actual scope containers around their child processors and show ordered handler routes.
 Do not replace several processors with one business box or invent wrappers to simplify drawing.
 
-Use a local static SVG if needed for Markdown display; include descriptive image text, a
-full-size link, legend and a text-lane fallback. Keep SVG self-contained and script-free.
+![Studio-style connector and processor canvas](flow-design-studio-canvas.svg)
+
+[Open full-size Studio-style canvas](flow-design-studio-canvas.svg)
+
+Include a legend, accessible SVG description and a text-lane fallback. Keep SVG self-contained
+and script-free, with no external resources or credentials. Verify the file exists, parses,
+has working relative links and renders readably in the target Markdown preview. Check every
+node, branch, reference and nested scope against the inventory and step tables; show scope
+children individually rather than collapsing a Try and its connector into one box.
+Missing SVG, broken links, unreadable rendering or unavailable preview verification blocks the
+approval handoff; report the gap rather than presenting an incomplete LLD as ready.
 An optional Mermaid logical overview is supplementary. Label the canvas as a Studio-style
 illustration, not an actual screenshot, verified import, or evidence of runtime execution.
 For maintenance, verify it against the inspected source and show proposed changes separately.

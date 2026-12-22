@@ -44,7 +44,8 @@ modified while the context is `Draft`. Discovery itself produces only the contex
 ## Low-level design approval gate
 
 - For new applications and authorized technical maintenance, maintain one project-local
-  `<project-root>/flow-design.md` using the
+  `<project-root>/flow-design.md` and its mandatory companion
+  `<project-root>/flow-design-studio-canvas.svg` using the
   [LLD template](../skills/integration-designer/flow-design-template.md). The approved Project
   Context remains authoritative for business requirements; the LLD describes how to implement them.
   Complete context approval before drafting a project-specific LLD.
@@ -61,12 +62,20 @@ modified while the context is `Draft`. Discovery itself produces only the contex
   meaningful Studio labels, connector config references, Choice routes, Flow Reference targets,
   nested scope boundaries, and ordered error-handler routes. Do not combine several processors
   into one "process data" box or draw a referenced flow's components inline as extra callers.
-- Make the canvas usable in the target Markdown preview: use local static SVG when needed,
-  with a full-size link, descriptive text/legend, and text-lane fallback; Mermaid may supplement
-  it but must not be the only unreadable representation. Keep SVG self-contained, without
+- Always generate the canvas as the local static file `flow-design-studio-canvas.svg` after
+  context approval and before requesting LLD approval. Embed it in `flow-design.md` using a
+  relative image link, with a full-size relative link, descriptive text/legend, and text-lane
+  fallback. Mermaid is supplementary only, never a replacement for the SVG file.
+  Keep SVG self-contained, without
   scripts, external resources, or embedded credentials. Label illustrations as Studio-style,
   not actual screenshots or proof of import/runtime execution. Preserve the same approved
   semantics across the canvas, step tables, references, and retry/error scope containers.
+- Before requesting LLD approval, verify that the SVG exists, parses, renders readably in the
+  target Markdown preview, and matches the component inventory, branch labels, references and
+  scope contents. Show processors inside actual Try/For Each/retry containers, not one collapsed
+  scope-and-operation box. Missing SVG, broken links, unreadable rendering or Mermaid-only
+  delivery makes the LLD incomplete and blocks the approval handoff and technical generation.
+  If preview verification is unavailable, report the blocker rather than claiming the check passed.
 - Include pinned runtime/connector versions and evidence for operation/recovery support;
   configuration references, authentication mechanisms and secret-property names, supported timeout
   and finite recovery budgets, source acknowledgment/redelivery, partial failure, and replay safety.
@@ -158,6 +167,9 @@ the user can see and override it during approval.
 - [ ] Context status is `Approved`, with version, date, and approver.
 - [ ] LLD is complete and `Approved`, with version, date, approver, current context linkage, and
   coverage of the requested implementation; generated components match its approved design.
+- [ ] `flow-design-studio-canvas.svg` exists beside the LLD, is embedded and full-size linked
+  with relative paths, and has passed parse, readability and design-fidelity checks before the
+  approval handoff. Mermaid alone does not satisfy this gate.
 - [ ] No critical checklist item is unanswered or assumed.
 - [ ] Every flow, test, configuration, and document maps to requirement IDs.
 - [ ] Traceability matrix is current; no artifact implements behavior outside the context.

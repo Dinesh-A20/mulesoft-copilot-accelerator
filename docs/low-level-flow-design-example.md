@@ -99,8 +99,11 @@ before this draft can become implementation-ready. No branch may silently discar
 ### Studio-style connector canvas (illustrative text view)
 
 The Mermaid diagram above is a logical overview, not a substitute for this connector-level
-view. A real project LLD also provides a full-size visual/legend and a local static SVG when
-needed for the target Markdown preview, following the LLD template.
+view. A real project LLD must generate `flow-design-studio-canvas.svg` beside `flow-design.md`
+after context approval and before requesting design approval, following the LLD template.
+Embed that self-contained SVG with relative image/full-size links, a legend, accessible
+description and text fallback; verify readable target-preview rendering and fidelity to the
+component sequences. This illustrative text view alone does not satisfy the project LLD gate.
 
 ```text
 ENTRY FLOW

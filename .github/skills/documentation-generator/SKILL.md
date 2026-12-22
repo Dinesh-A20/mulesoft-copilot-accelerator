@@ -19,7 +19,7 @@ Follow the [LLD approval gate](../../instructions/context-first.instructions.md#
 4. Generate runbook, monitoring, alert, and recovery procedures.
 5. Generate decision log and assumption/limitation list.
 6. Validate links and sensitive-data-free examples.
-7. For LLDs, embed the Studio-style connector canvas required by the [LLD approval gate](../../instructions/context-first.instructions.md#low-level-design-approval-gate), with separate processor nodes and accurate routing/scope boundaries. Provide a full-size link and text fallback; use a self-contained static SVG when needed rather than relying solely on Mermaid rendering. Label source-based or proposed illustrations accurately and check their fidelity to the step tables.
+7. For LLDs after context approval, always generate `flow-design-studio-canvas.svg` beside `flow-design.md` before requesting design approval, as required by the [LLD approval gate](../../instructions/context-first.instructions.md#low-level-design-approval-gate). Embed it with relative image/full-size links, a legend, accessible description and text fallback. Show separate processor nodes, accurate routing and individual children inside real scope containers. Verify file existence, SVG parsing, readable target-preview rendering and fidelity to the step tables. Missing SVG, broken links, Mermaid-only output, hidden scope contents or unavailable preview verification blocks the approval handoff. Label source-based or proposed illustrations accurately.
 
 ## Expected Outputs
 - README

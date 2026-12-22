@@ -68,12 +68,17 @@ authorize a push, PR creation, or merge; report policy restrictions and any outs
 
 ### 2. Design and approve the LLD
 
-1. After context approval, prepare `<project-root>/flow-design.md` using the
+1. After context approval, prepare `<project-root>/flow-design.md` and the mandatory companion
+   `<project-root>/flow-design-studio-canvas.svg` using the
    [LLD template](../.github/skills/integration-designer/flow-design-template.md).
 2. Present end-to-end source/connector/processor steps, branches and references, mappings and
    variables, justified files, verified recovery capabilities, state decisions, and test scenarios.
-   Include the readable Anypoint Studio-style connector canvas with separate processor nodes,
-   actual scope containers and a full-size view/text fallback; tables alone are insufficient.
+   Embed the self-contained Studio-style SVG with relative image/full-size links, a legend,
+   accessible description and text fallback. Show separate processor nodes inside actual scope
+   containers; do not collapse Try/connector contents into one box. Verify file existence, SVG
+   parsing, readable target-preview rendering and fidelity to the LLD before requesting approval.
+   Missing SVG, broken links, unreadable rendering, Mermaid-only delivery or unavailable preview
+   verification blocks the approval handoff and technical generation; report the blocker explicitly.
    For maintenance, show the scoped before/after design, source baseline, regressions, and rollback.
 3. Resolve blocking gaps and obtain explicit approval of the exact LLD version, current approved
    context version, and scope. Record date and approver only after consent. Existing valid approval
