@@ -55,4 +55,9 @@ Architecture decisions, API decomposition, application boundaries, integrations,
 - [ ] Security and compliance boundaries are documented.
 - [ ] Dependencies and SPOFs are identified.
 - [ ] Idempotency and replay behavior are defined.
+
+
+
+
+
 - [ ] The modular file/flow inventory and main-to-business reference graph follow the mandatory layout; main orchestrates rather than containing business implementations.
