@@ -5,6 +5,8 @@ description: Designs and generates Runtime Fabric deployments for on-premises or
 
 # Runtime Fabric Deployment
 
+Before generating or changing Runtime Fabric configuration or deployment actions, enforce the [LLD approval gate](../../instructions/context-first.instructions.md#low-level-design-approval-gate): verify the approved context and matching approved `flow-design.md` cover the request. Design-only topology and property tables may precede design approval; retain separate infrastructure/deployment authorization.
+
 ## Trigger Conditions
 - Runtime Fabric is the approved private runtime.
 - Cluster capacity, topology, ingress, egress, or persistence is required.

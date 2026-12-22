@@ -11,15 +11,52 @@ Maven projects, Mule configurations, flows, connectors, configuration properties
 
 ## Mandatory Standards
 - Create or modify Mule artifacts only from an approved Project Context Instruction under the [context-first workflow](./context-first.instructions.md); annotate flows with the requirement IDs they implement (for example, `doc:description="FR-10"`).
+- Before technical generation or modification, also verify the matching approved component-level `flow-design.md` under the [LLD approval gate](./context-first.instructions.md#low-level-design-approval-gate); context approval alone does not authorize implementation.
 - Use Maven and the Mule Maven Plugin.
 - Use DataWeave 2.0; keep transformations maintainable and testable.
 - Use APIKit for RAML contract implementation.
 - Externalize all environment-specific values.
 - Configure connection and HTTP timeouts.
+- Follow the connector-first recovery assessment below before generating external connector configuration or operation retries.
 - Use standard named global configurations.
 - Include correlation ID propagation and structured logging.
 - Catch and normalize all known and unknown errors.
 - Apply the mandatory modular project layout below to every new application and every new or modified flow; monolithic placement is not an acceptable existing convention to preserve.
+
+## Connector-first recovery
+
+- For every external connector introduced or changed, inspect the pinned connector/runtime version,
+  connection type, operation or source, and its supported schema and authoritative documentation.
+  Record native reconnection support as supported, unsupported, or unverified; capture evidence and
+  the applicable connection errors, startup versus runtime behavior, retry count/delay semantics,
+  exhaustion behavior, and whether an operation is re-executed. Do not infer support from another
+  connector or a generic reconnection element; do not generate guessed attributes. Use local
+  connector metadata/docs where sufficient; external research retains its access/approval rules.
+- Prefer connector-native, finite reconnection for covered transient connectivity failures when
+  consistent with approved requirements. Put it at the connector-supported configuration location.
+  Externalize supported settings and fit attempts, connection/operation timeouts, and delays within
+  the approved end-to-end time budget. Do not generate reconnect-forever as a default.
+- Re-establishing a connection is not a guarantee of safe business-operation replay. Reconnection
+  does not by itself resolve throttling, business validation, authorization errors, or an ambiguous
+  write timeout. Check operation idempotency, transaction boundaries, repeatable inputs, and
+  partial side effects before allowing any mechanism to re-execute an operation.
+- Do not wrap connectors or entire flows in `until-successful`, recursive `flow-ref` calls, or
+  repeated handlers by default. Add an operation-level retry only for an identified transient
+  failure not adequately covered by native recovery, with approved finite limits, delay/backoff
+  where supported, explicit eligible errors, replay safety, and final error propagation. Honor
+  documented server retry guidance for throttling; do not reconnect to solve a rate limit.
+- Account for SDK/driver retries, connector reconnection, flow retries, and redelivery together.
+  Avoid overlapping recovery layers; document any necessary combination and its maximum effective
+  attempts and elapsed-time budget, including nested amplification. Unsupported native recovery
+  is not automatic permission to add a loop. If support is unverified, report the gap and resolve
+  it before generating recovery configuration; ask only for unresolved business recovery decisions.
+- Record the assessment and selected owner of recovery in existing design/runbook or context
+  traceability, mapped to approved error/NFR requirement IDs. Preserve an approved no-retry policy
+  and existing application behavior; behavioral changes require the applicable delta approval.
+- Validate the exact DSL with the project build. Test application failure handling and exhaustion
+  in isolated MUnit, but do not claim a mocked connector operation proves native reconnection.
+  Verify actual reconnect/replay behavior only in a separately authorized safe integration test;
+  otherwise report it unverified.
 
 ## Naming Conventions
 - Applications: lowercase kebab-case.
@@ -46,7 +83,7 @@ Use [salesforce-pdf-api](../../salesforce-pdf-api/src/main/mule/) as the structu
 - Keep RAML, DataWeave, and environment/secure properties under their resource folders, and MUnit suites and fixtures under test folders. Use meaningful lowercase kebab-case filenames and create only the modules the application needs.
 - A `flow-ref` references the registered flow/subflow name, not an XML filename. Keep the call graph shallow, explicit, and acyclic; avoid unnecessary pass-through wrappers other than required routing boundaries.
 
-Example layout (business files repeat per operation):
+Example layout (illustrative, not a mandatory file list; business files repeat per required operation):
 
 ```text
 src/
@@ -82,6 +119,29 @@ Studio's Package Explorer can show source entries such as `src/main/java` alongs
 Before modifying a business flow co-located with other flows, extract the touched business flow into its dedicated file and update directly required orchestration/configuration boundaries and references. Move affected APIKit resource routing flows into `main-flow.xml`. Remove old definitions and update explicit config lists rather than duplicating them. Preserve public contracts, registered names, event variables, error scopes, transactions, concurrency, and source behavior. Do not bulk-refactor unrelated legacy functionality; report any remaining legacy layout outside the changed scope.
 
 This layout is a blocking generation and review requirement, not a recommendation. Reject new or modified monolithic business flow files, separate APIKit route XML files, mixed configuration/business files, duplicate definitions, unresolved references, or unloaded modules. Multiple thin APIKit routing flows in `main-flow.xml` are required, not a monolithic-business-flow violation. Verify the main-to-business call path with an MUnit integration test that does not mock internal `flow-ref` calls.
+
+### Implementation module extraction
+
+- Decide which flows are necessary before applying the one-business-flow-per-file rule. That rule
+  does not require a separate flow for each connector call, transformation, status, variable, or Logger.
+  Keep cohesive steps of one business operation together in its dedicated business file.
+- Before creating an implementation module, record its requirement IDs, responsibility, callers,
+  and extraction rationale in the existing file/flow inventory. Extraction must serve an approved
+  business operation, actual shared behavior, or a distinct processing, error, transaction, or
+  execution boundary that would otherwise be obscured. Hypothetical future reuse is not sufficient.
+- Keep simple response construction in its owning flow or error-handler branch by default. For
+  example, setting a 404/405 status and payload does not justify a separate technical flow/file.
+  Retain a separate module when a concrete reuse or boundary requirement justifies it.
+- Create capability-grouped common subflow files only for genuinely shared behavior, and named
+  reusable error-handler files only when needed. Do not scaffold empty, unused, pass-through,
+  generic retry, logging, or validation modules merely to match an example or expected-output list.
+- Do not use line counts, processor counts, or number of callers alone to accept or reject a module.
+  Preserve required routing and independent source boundaries; do not merge unrelated business
+  operations or inline business logic into main/config files to reduce the file count.
+- These rules govern generation and scoped maintenance, not automatic cleanup of existing apps.
+  Consolidate existing modules only within authorized scope and the applicable context approval;
+  preserve contracts, error scope, transactions, variables, concurrency, and side effects. Update
+  callers, explicit config lists, tests, and traceability, and run the Mule build and affected MUnit.
 
 ## Best Practices
 - Follow the mandatory layout above and reuse capability-focused subflows.

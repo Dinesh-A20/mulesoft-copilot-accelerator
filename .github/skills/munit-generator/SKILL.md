@@ -5,6 +5,8 @@ description: Generates MUnit suites for success, failure, timeout, edge, retry, 
 
 # MUnit Generator
 
+Before generating or changing suites, fixtures, or coverage configuration, enforce the [LLD approval gate](../../instructions/context-first.instructions.md#low-level-design-approval-gate): verify the approved context and matching approved `flow-design.md` cover the request, including test-only maintenance. Before design approval, document scenarios and expected outcomes as a test plan only.
+
 ## Trigger Conditions
 - A Mule flow or subflow is implemented.
 - A review requires test coverage or regression automation.
@@ -13,7 +15,7 @@ description: Generates MUnit suites for success, failure, timeout, edge, retry, 
 ## Workflow Steps
 1. Inventory flow inputs, dependencies, branches, error types, and the file/flow reference map required by the [mandatory modular layout](../../instructions/mulesoft.instructions.md#mandatory-modular-project-layout).
 2. Build deterministic mocks for external systems.
-3. Create success, negative, boundary, timeout, retry, and replay scenarios.
+3. Create success, negative, boundary, timeout, and applicable recovery/replay scenarios from approved requirements. Distinguish connector reconnection from application-level operation retries using the [connector-first recovery standard](../../instructions/mulesoft.instructions.md#connector-first-recovery).
 4. Assert payload, status, headers, variables, and error metadata.
 5. For file output, mock writes and assert the configured target filename/path and write mode match the API response.
 6. Add coverage and reports.
@@ -36,7 +38,8 @@ description: Generates MUnit suites for success, failure, timeout, edge, retry, 
 - Assertions include contract and error semantics.
 - For every new or modified flow, cover the main-to-business orchestration path across its real XML modules. Verify APIKit routes in `main-flow.xml` invoke their matching business flow, not unrelated operations. Do not mock internal `flow-ref` calls in that integration test; mock external systems instead. Keep focused unit tests for business modules as needed.
 - After extracting flows, verify all XML configurations load, references resolve, and entry behavior, errors, variables, transactions, concurrency, and side effects remain unchanged. Preserve APIKit operation names and enable the required listener/resource sources.
-- Replay, idempotency, retry, and null cases are covered.
+- Cover applicable replay, idempotency, null, recovery-exhaustion, and non-retryable failure cases. Where operation retries are approved, verify attempt limits and that permanent failures are not repeatedly invoked. Do not introduce retries solely to create a test case.
+- Mocked connector errors verify application handling, not the connector's internal reconnect cycle. Actual reconnection and side-effect/replay behavior require separate authorized safe integration evidence; report unrun checks explicitly.
 - Tests verify output naming and write behavior without touching a real user directory.
 - For binary exports, force serialization and read back the generated content before mocking away the write; assert worksheet/column/value contracts, not only the completion response.
 - When connectors use target variables, mocks return connector results and tests verify that mappings use the captured source rather than a replaced payload.

@@ -1,16 +1,21 @@
 # Generated Project Checklist
 
 - [ ] Requirements and assumptions are traceable.
+- [ ] Project Context and component-level `flow-design.md` are both explicitly Approved with version, date, and approver. The LLD links the current approved effective context and covers the implementation scope/baseline under the [LLD approval gate](../.github/instructions/context-first.instructions.md#low-level-design-approval-gate).
+- [ ] The approved LLD includes end-to-end connector/processor sequences, evidence-backed versions/operations, references, mappings/variables, recovery/state decisions, errors, side effects, and validation traceability. No blocking gaps remain; generated artifacts match it. Maintenance includes affected before/after design, regression scope, and rollback.
+- [ ] LLD includes a readable Studio-style canvas with one node per actual connector/processor, separate flow/handler lanes, config references, correct routing/reference targets and nested scopes. A full-size view and text fallback accompany the visual; SVG assets are local/self-contained. A business diagram or connector inventory alone is insufficient, and an illustration is not claimed as a Studio screenshot/import.
 - [ ] API-led architecture and API ownership are documented.
 - [ ] RAML and examples validate.
 - [ ] Maven project builds reproducibly.
 - [ ] One authored `src/main/mule` per app. New and changed XML uses `main/`, `implementation/`, or `config/` according to its responsibility; generated build copies are not source roots.
+- [ ] Each new implementation module meets the [extraction criteria](../.github/instructions/mulesoft.instructions.md#implementation-module-extraction), with requirement IDs, responsibility, callers, and extraction rationale in the file/flow inventory. No speculative common files, unnecessary wrappers, or unjustified status/payload-only technical flows; required business/routing boundaries remain intact.
 - [ ] Every connector source, operation and Logger has an action-specific Studio `doc:name`; shared behavior is extracted by capability and the entry-to-implementation path is tested with only external boundaries mocked.
 - [ ] Newly generated Logger expressions and isolated-runtime output follow the [logging standard](../.github/instructions/logging.instructions.md#generated-logger-presentation); collector compatibility is checked where authorized and available, or reported unverified.
 - [ ] Secure properties and TLS are configured.
 - [ ] No credentials or private values are source-controlled.
 - [ ] DataWeave mappings cover null, date, and boundary cases.
-- [ ] MUnit success, negative, timeout, retry, and replay cases exist.
+- [ ] Each affected external connector has a [version-specific recovery assessment](../.github/instructions/mulesoft.instructions.md#connector-first-recovery); native reconnection is preferred where appropriate, additional retries are justified and replay-safe, and combined attempts/time are bounded.
+- [ ] MUnit success, negative, timeout, and applicable recovery/replay cases exist; mocked error handling is distinguished from verified native reconnection.
 - [ ] Build and isolated MUnit results are recorded; missing configuration and secure-property references are presented without collecting secret values.
 - [ ] Required controlled runtime tests have scoped non-production authorization, readiness checks, bounded requests, and response/side-effect evidence; otherwise they are explicitly failed, blocked, or not run.
 - [ ] Fixes have affected MUnit and authorized runtime retest evidence; final review and per-criterion results, risks, and next actions are reported in chat.

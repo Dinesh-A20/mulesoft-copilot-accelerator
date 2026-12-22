@@ -30,7 +30,9 @@ description: Turns a natural-language business request into an approved Project 
 5. **Confirm**: present the complete context with a short summary of decisions and defaults; ask the
    user to approve or correct it. Apply corrections and repeat until explicitly approved.
 6. **Approve**: set status `Approved`, version, date, and approver; save to
-   `<project-root>/project-context.md`. Only now hand off to design and generation skills.
+   `<project-root>/project-context.md`. Hand off to integration-designer for the separate
+   [LLD approval gate](../../instructions/context-first.instructions.md#low-level-design-approval-gate),
+   not directly to technical generation.
 7. **Maintain**: for later changes, run a delta discovery, record the change log entry and impacted
    artifacts, increment the version, set `Draft`, and obtain approval again.
 

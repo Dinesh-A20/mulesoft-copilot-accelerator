@@ -22,6 +22,8 @@ When a decision is missing, agents explain relevant options and trade-offs in pl
 
 Newly generated Loggers follow the [readable logging standard](.github/instructions/logging.instructions.md#generated-logger-presentation). Multi-line output requires compatibility with the target collector; existing application Loggers are not automatically reformatted.
 
+Before implementing an external connector, agents assess its pinned version's [native reconnection capabilities](.github/instructions/mulesoft.instructions.md#connector-first-recovery). Supported bounded reconnection is preferred for connection failures; operation retries need separate justification, replay safety, and a combined attempt/time budget. Existing applications are not automatically migrated.
+
 For implementation requests, the agents derive automated checks from approved requirements, build and test in isolation, and present runtime readiness and next actions. Missing secure properties are configured by the user through an approved secure process, never supplied in chat. After scoped authorization, a separate non-production runtime phase can use bounded `curl` requests for HTTP endpoints or the integration's actual trigger. Fixes are followed by affected MUnit and authorized runtime retests.
 
 Automated validation uses MuleSoft-native artifacts: MUnit enables the listener and uses the Mule HTTP Request connector, with DataWeave assertions and isolated downstream dependencies. Maven or available MuleSoft tools run builds and tests. Direct `curl` commands are a narrow exception for controlled runtime checks, not permission to generate standalone test scripts.
@@ -39,10 +41,22 @@ Every project creation and modification starts from a plain business request. Un
 2. Asks grouped follow-up questions until no critical gap remains; it never assumes critical answers.
 3. Generates `<project-root>/project-context.md` from the
    [template](.github/skills/requirements-discovery/project-context-template.md) and asks you to approve it.
-4. Generates design, flows, MUnit tests, configuration, and documentation only from the approved
-   context, with every artifact traced to its requirement IDs.
+4. Prepares `<project-root>/flow-design.md` from the
+   [LLD template](.github/skills/integration-designer/flow-design-template.md), showing the end-to-end
+   connector/processor sequence, mappings, justified files, recovery/state design, and test plan.
+   The LLD includes an Anypoint Studio-style connector canvas: individual processor nodes,
+   flow lanes, actual branches/references and scope boundaries, plus a full-size view and text
+   fallback (local static SVG when needed), not only business-level boxes.
+   Presents the complete LLD for separate explicit approval of its version and linked context.
+5. Generates RAML, flows, DataWeave, MUnit, configuration, deployment assets, and implementation
+   documentation only within both approved scopes, with requirement traceability.
 
 Changes not covered by the approved context trigger delta discovery and re-approval before any code changes.
+The [LLD approval gate](.github/instructions/context-first.instructions.md#low-level-design-approval-gate)
+also blocks generation for missing, draft, stale, or out-of-scope designs, including direct skill use.
+Maintenance uses a focused before/after design; read-only analysis remains exempt. See the
+[worked LLD example](docs/low-level-flow-design-example.md) for presentation, not approved requirements.
+These are agent instructions, not a host-enforced execution lock.
 
 ## Supported platforms
 
@@ -70,6 +84,7 @@ Every new project and every new or modified flow must follow the
 - Match the [reference application](salesforce-pdf-api/src/main/mule/): one authored `src/main/mule`, with `main/` for entry flows and APIKit routing, `implementation/` for business flows, shared subflows and error handlers, and `config/` for global definitions.
 - Label every connector source, operation and Logger with a specific action-oriented Studio display name (`doc:name`).
 - One dedicated XML file per business flow; APIKit routing flows stay in `main-flow.xml` rather than separate route files.
+- Apply the [implementation extraction criteria](.github/instructions/mulesoft.instructions.md#implementation-module-extraction) before creating flows: justify each module, keep simple technical steps with their owner, and generate common files only when needed. Example layouts are not mandatory file lists; existing applications are not automatically consolidated.
 - Shared subflows grouped by reusable capability; named common error handlers kept separately.
 - Configuration-only XML files, with RAML, DataWeave, properties, and test assets in their own resource folders.
 - Explicit `flow-ref` delegation, preserved APIKit names, and all required modules loaded.
@@ -84,6 +99,6 @@ orchestration without changing the public contract or runtime behavior.
 1. Adopt the instruction files for the target repository.
 2. Describe the business requirement to the appropriate architect agent in plain language.
 3. Answer its discovery questions and approve the generated Project Context Instruction.
-4. Generate RAML and the Mule project from the approved context.
+4. Review and approve the component-level `flow-design.md`, then generate applicable contracts and the Mule project within both approved scopes.
 5. Run isolated MUnit and applicable static/security checks; configure missing secure properties through an approved process and authorize controlled runtime testing when needed.
 6. Review evidence and blockers before human-managed publication, CI, and environment promotion under the applicable pilot restrictions.
