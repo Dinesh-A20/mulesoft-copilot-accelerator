@@ -1,0 +1,8 @@
+.archive-value,
+.archive-json {
+  overflow-wrap: anywhere;
+}
+
+.archive-json {
+  white-space: pre-wrap;
+}

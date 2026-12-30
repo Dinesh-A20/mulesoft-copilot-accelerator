@@ -1,0 +1,56 @@
+<template>
+  <lightning-card title="Archived Salesforce Records" icon-name="utility:database">
+    <div class="slds-var-p-around_medium">
+      <lightning-combobox label="Operation" value={operation} options={operationOptions} onchange={handleOperationChange}></lightning-combobox>
+      <lightning-combobox label="Object" value={objectType} options={objectOptions} onchange={handleObjectChange}></lightning-combobox>
+      <lightning-input label="Salesforce Id" value={salesforceId} onchange={handleIdChange}></lightning-input>
+      <lightning-input label="Name" value={nameFilter} onchange={handleNameChange}></lightning-input>
+      <lightning-input label="Created from" type="datetime" value={createdFrom} onchange={handleCreatedFromChange}></lightning-input>
+      <lightning-input label="Created to" type="datetime" value={createdTo} onchange={handleCreatedToChange}></lightning-input>
+      <lightning-button variant="brand" label="Retrieve archive" onclick={submit} disabled={busy} class="slds-var-m-top_medium"></lightning-button>
+      <template if:true={status}><p class="slds-var-m-top_small">Status: {status}</p></template>
+      <template if:true={resultMessage}>
+        <p class="slds-var-m-top_medium">{resultMessage}</p>
+      </template>
+      <template for:each={records} for:item="record">
+        <section key={record.key} class="slds-box slds-theme_default slds-var-m-top_medium">
+          <h2 class="slds-text-heading_small">{record.title}</h2>
+          <dl class="slds-var-m-top_small">
+            <template for:each={record.fields} for:item="field">
+              <div key={field.key} class="slds-grid slds-wrap">
+                <dt class="slds-size_1-of-3 slds-text-color_weak">{field.label}</dt>
+                <dd class="slds-size_2-of-3 archive-value">
+                  <lightning-formatted-text value={field.value}></lightning-formatted-text>
+                </dd>
+              </div>
+            </template>
+          </dl>
+          <template if:true={record.hasTaskList}>
+            <h3 class="slds-text-title_bold slds-var-m-top_medium">Related Tasks</h3>
+            <template if:false={record.hasTasks}>
+              <p>No related Tasks in this result.</p>
+            </template>
+            <template for:each={record.tasks} for:item="task">
+              <dl key={task.key} class="slds-box slds-var-m-top_small">
+                <template for:each={task.fields} for:item="field">
+                  <div key={field.key} class="slds-grid slds-wrap">
+                    <dt class="slds-size_1-of-3 slds-text-color_weak">{field.label}</dt>
+                    <dd class="slds-size_2-of-3 archive-value">
+                      <lightning-formatted-text value={field.value}></lightning-formatted-text>
+                    </dd>
+                  </div>
+                </template>
+              </dl>
+            </template>
+          </template>
+        </section>
+      </template>
+      <template if:true={result}>
+        <details class="slds-var-m-top_medium">
+          <summary>Technical details</summary>
+          <pre class="slds-box slds-theme_default archive-json">{result}</pre>
+        </details>
+      </template>
+    </div>
+  </lightning-card>
+</template>

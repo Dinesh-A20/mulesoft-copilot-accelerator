@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Package xmlns="http://soap.sforce.com/2006/04/metadata">
+  <types><members>ArchiveMuleGateway</members><members>ArchiveConsumerController</members><members>ArchiveConsumerControllerTest</members><members>ArchivePublishCallback</members><members>ArchiveRequestCleanupBatch</members><name>ApexClass</name></types>
+  <types><members>Archive_Reader</members><members>Archive_Operator</members><members>Deleted_Archive_Reader</members><name>CustomPermission</name></types>
+  <types><members>Archive_Operator_Access</members><members>Archive_Reader_Access</members><members>Deleted_Archive_Reader_Access</members><members>Archive_Mule_Integration</members><name>PermissionSet</name></types>
+  <types><members>Archive_Request__c</members><members>Archive_Result_Piece__c</members><members>Archive_Request_Event__e</members><members>Archive_Completion__e</members><name>CustomObject</name></types>
+  <types><members>archiveViewer</members><members>archiveOperator</members><name>LightningComponentBundle</name></types>
+  <version>62.0</version>
+</Package>

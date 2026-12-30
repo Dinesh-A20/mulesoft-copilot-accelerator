@@ -1,0 +1,61 @@
+app:
+  name: salesforce-sql-archive-api
+  env: test
+salesforce:
+  jwt:
+    principal: test@example.invalid
+    token-endpoint: https://test.salesforce.com
+    audience-url: https://test.salesforce.com
+  secure:
+    jwt:
+      private-key-reference: test.jks
+      client-id: test-client
+      keystore-password: test-password
+      certificate-alias: test-alias
+  pageSize: "200"
+  requestTimeoutMs: "30000"
+  maxReconnectAttempts: "3"
+  requestEvent:
+    channel: /event/Archive_Request_Event__e
+    replayOption: FROM_LAST_REPLAY_ID
+    autoReplay: "true"
+    initial-state: stopped
+    apexClass: ArchiveMuleGateway
+    maxPieceChars: "10000"
+  fields:
+    account: "Id,Name,CreatedDate,LastModifiedDate,SystemModstamp,IsDeleted"
+    opportunity: "Id,Name,CreatedDate,LastModifiedDate,SystemModstamp,IsDeleted"
+    task: "Id,Subject,WhatId,CreatedDate,LastModifiedDate,SystemModstamp,IsDeleted"
+  retry:
+    delayMs: "2000"
+sql:
+  host: localhost
+  port: "1433"
+  trustServerCertificate: "false"
+  database: test
+  hostname-in-certificate: localhost
+  loginTimeoutSeconds: "5"
+  socketTimeoutMs: "3000"
+  queryTimeoutSeconds: "3"
+  pageSize: "25"
+  secure:
+    archive:
+      username: test-user
+      password: test-password
+  reconnect:
+    frequencyMs: "2000"
+    maxAttempts: "3"
+archive:
+  pageSize: "200"
+  batchSize: "100"
+  maxTaskPageSize: "100"
+  schedule:
+    time: "02:00:00"
+    timeZone: Asia/Kolkata
+    initial-state: stopped
+  operator:
+    poll:
+      initial-state: stopped
+      frequency: "10000"
+test:
+  allow-task-delete: "false"

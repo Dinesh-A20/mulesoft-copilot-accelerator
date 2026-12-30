@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+ xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+ xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+ xmlns:db="http://www.mulesoft.org/schema/mule/db"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+ http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd">
+  <flow name="archive-record-fragment-process" doc:description="FR-39 SEC-05 AC-33">
+    <ee:transform doc:name="Validate bounded archive fragment request">
+      <ee:message><ee:set-payload resource="dwl/validate-fragment-request.dwl"/></ee:message>
+    </ee:transform>
+    <set-variable doc:name="Preserve validated fragment request" variableName="request" value="#[payload]"/>
+    <db:select doc:name="Select one bounded archive field fragment" config-ref="sql-archive-config"
+      target="fragmentRows">
+      <db:sql>SELECT r.object_type, r.salesforce_id, r.archive_revision, r.is_soft_deleted, r.absence_attestation_scope,
+  r.parent_object_type, r.parent_salesforce_id, p.is_soft_deleted AS parent_is_soft_deleted,
+  p.absence_attestation_scope AS parent_absence_attestation_scope,
+  SUBSTRING(
+    CONVERT(nvarchar(max), JSON_VALUE(payload_json, :fieldPath)),
+    :fragmentOffset + 1,
+    :fragmentSize
+  ) AS fragment_value,
+  LEN(CONVERT(nvarchar(max), JSON_VALUE(payload_json, :fieldPath))) AS full_length
+FROM dbo.archive_record r
+LEFT JOIN dbo.archive_record p ON p.object_type=r.parent_object_type
+  AND p.salesforce_id=r.parent_salesforce_id
+WHERE r.object_type=:objectType AND r.salesforce_id=:salesforceId
+  AND r.archive_revision=:archiveRevision</db:sql>
+      <db:input-parameters><![CDATA[#[vars.request]]]></db:input-parameters>
+    </db:select>
+    <choice doc:name="Classify bounded field fragment result">
+      <when expression="#[isEmpty(vars.fragmentRows)]">
+        <raise-error doc:name="Reject stale or missing archive fragment" type="ARCHIVE:FRAGMENT_STALE"
+          description="The archive revision or requested field source is no longer current"/>
+      </when>
+      <otherwise>
+        <ee:transform doc:name="Map protected archive field fragment">
+          <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+var row = vars.fragmentRows[0]
+var nextOffset = vars.request.fragmentOffset + sizeOf(row.fragment_value default "")
+---
+{
+  objectType: row.object_type,
+  salesforceId: row.salesforce_id,
+  id: row.salesforce_id,
+  field: vars.request.field,
+  isSoftDeleted: row.is_soft_deleted,
+  absenceAttestation: if (row.absence_attestation_scope == null) null else true,
+  parentObjectType: row.parent_object_type,
+  parentSalesforceId: row.parent_salesforce_id,
+  parentIsSoftDeleted: row.parent_is_soft_deleted,
+  parentAbsenceAttestation: if (row.parent_absence_attestation_scope == null) null else true,
+  archiveRevision: row.archive_revision,
+  fragmentOffset: vars.request.fragmentOffset,
+  nextFragmentOffset: if (nextOffset < row.full_length) nextOffset else null,
+  final: nextOffset >= row.full_length,
+  value: row.fragment_value
+}]]></ee:set-payload></ee:message>
+        </ee:transform>
+      </otherwise>
+    </choice>
+  </flow>
+</mule>

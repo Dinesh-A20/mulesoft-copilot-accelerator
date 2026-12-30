@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+ xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+ xmlns:db="http://www.mulesoft.org/schema/mule/db"
+ xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+ xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd
+ http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+ http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd">
+  <flow name="archive-operator-dispatch-process" doc:description="FR-05 ERR-05 NFR-01 SEC-13">
+    <db:stored-procedure doc:name="Claim one admitted operator job" config-ref="sql-archive-config"
+      target="claimedOperatorJobs" targetValue="#[(payload.resultSet1 default []) map $]">
+      <db:sql>{ call dbo.claim_archive_operator_job(:workerId,:leaseSeconds) }</db:sql>
+      <db:input-parameters><![CDATA[#[{workerId: p('app.name') ++ '-' ++ correlationId, leaseSeconds: 28800}]]]></db:input-parameters>
+    </db:stored-procedure>
+    <choice doc:name="Route claimed operator job">
+      <when expression="#[!isEmpty(vars.claimedOperatorJobs)]">
+        <set-variable doc:name="Preserve operator job fence" variableName="operatorJob" value="#[vars.claimedOperatorJobs[0]]"/>
+        <salesforce:invoke-apex-rest-method
+          doc:name="Recheck operator assignment before dispatch"
+          config-ref="salesforce-config"
+          className="${salesforce.requestEvent.apexClass}"
+          methodName="handleRequest^/archive/mule/v1/*^HttpPost^void"
+          target="operatorAuthorization" targetValue="#[payload.handleRequestOutput]">
+          <salesforce:request><![CDATA[#[{body: {
+            action: 'AUTHORIZE_OPERATOR',
+            commandReference: vars.operatorJob.command_reference,
+            actorId: vars.operatorJob.actor_id,
+            commandKind: vars.operatorJob.command_kind,
+            commandExpiresUtc: (vars.operatorJob.command_expires_utc as LocalDateTime) as String {format: "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"}
+          }}]]]></salesforce:request>
+        </salesforce:invoke-apex-rest-method>
+        <choice doc:name="Verify current operator authority">
+          <when expression="#[vars.operatorAuthorization.authorized == true]">
+            <choice doc:name="Route authorized operator operation">
+              <when expression="#[vars.operatorJob.command_kind == 'MANUAL_ARCHIVE']">
+                <set-variable doc:name="Preserve durable manual archive run identity" variableName="runId"
+                  value="#[vars.operatorJob.run_id]"/>
+                <flow-ref doc:name="Run fenced manual archive" name="salesforce-sql-archive-process"/>
+              </when>
+              <when expression="#[vars.operatorJob.command_kind == 'FAILED_ITEM_REPLAY']">
+                <set-payload doc:name="Prepare selected item replay"
+                  value="#[{failedItemId: vars.operatorJob.selected_item_id, commandReference: vars.operatorJob.command_reference, actorId: vars.operatorJob.actor_id}]"/>
+                <flow-ref doc:name="Replay selected failed item" name="archive-failed-item-replay-process"/>
+              </when>
+              <otherwise>
+                <raise-error doc:name="Reject invalid claimed operator operation" type="ARCHIVE:INVALID_OPERATOR_JOB"
+                  description="The claimed operator job kind is not executable"/>
+              </otherwise>
+            </choice>
+            <db:stored-procedure doc:name="Finalize fenced operator job" config-ref="sql-archive-config">
+              <db:sql>{ call dbo.finalize_archive_operator_job(:commandReference,:fence,:state,:outcomeSummary) }</db:sql>
+              <db:input-parameters><![CDATA[#[{
+                commandReference: vars.operatorJob.command_reference,
+                fence: vars.operatorJob.fence,
+                state: 'COMPLETED',
+                outcomeSummary: if (payload.status == 'WARNING') 'Completed with reconciliation warning' else 'Completed'
+              }]]]></db:input-parameters>
+            </db:stored-procedure>
+            <set-payload doc:name="Return completed operator dispatch"
+              value="#[{status: 'COMPLETED', commandReference: vars.operatorJob.command_reference}]"/>
+          </when>
+          <otherwise>
+            <db:stored-procedure doc:name="Reject revoked operator job" config-ref="sql-archive-config">
+              <db:sql>{ call dbo.finalize_archive_operator_job(:commandReference,:fence,:state,:outcomeSummary) }</db:sql>
+              <db:input-parameters><![CDATA[#[{
+                commandReference: vars.operatorJob.command_reference,
+                fence: vars.operatorJob.fence,
+                state: 'REJECTED',
+                outcomeSummary: 'Operator permission or command validity was not current at dispatch'
+              }]]]></db:input-parameters>
+            </db:stored-procedure>
+            <set-payload doc:name="Return rejected operator dispatch"
+              value="#[{status: 'REJECTED', commandReference: vars.operatorJob.command_reference}]"/>
+          </otherwise>
+        </choice>
+      </when>
+      <otherwise>
+        <set-payload doc:name="Return no admitted operator work" value="#[{status: 'IDLE'}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate type="ANY" logException="false" enableNotifications="false">
+        <choice doc:name="Finalize only a current operator claim">
+          <when expression="#[vars.operatorJob != null]">
+            <db:stored-procedure doc:name="Mark fenced operator job for reconciliation"
+              config-ref="sql-archive-config">
+              <db:sql>{ call dbo.finalize_archive_operator_job(:commandReference,:fence,:state,:outcomeSummary) }</db:sql>
+              <db:input-parameters><![CDATA[#[{
+                commandReference: vars.operatorJob.command_reference,
+                fence: vars.operatorJob.fence,
+                state: 'RECONCILIATION_REQUIRED',
+                outcomeSummary: 'Dispatch failed before a reconciled terminal outcome'
+              }]]]></db:input-parameters>
+            </db:stored-procedure>
+          </when>
+        </choice>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+</mule>

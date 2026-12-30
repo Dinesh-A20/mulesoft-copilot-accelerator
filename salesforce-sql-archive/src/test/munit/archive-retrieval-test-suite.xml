@@ -1,0 +1,172 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+ xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+ xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+ xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="archive-retrieval-test-suite"/>
+  <munit:before-test name="mock-request-failure-recording">
+    <munit-tools:mock-when processor="db:select">
+      <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Read current archive snapshot revision"/></munit-tools:with-attributes>
+      <munit-tools:then-return><munit-tools:variables><munit-tools:variable key="archiveSnapshotRows" value="#[[{current_revision: 7}]]"/></munit-tools:variables></munit-tools:then-return>
+    </munit-tools:mock-when>
+    <munit-tools:mock-when processor="db:select">
+      <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Read opaque search continuation"/></munit-tools:with-attributes>
+      <munit-tools:then-return><munit-tools:variables><munit-tools:variable key="searchCursorRows" value="#[[]]"/></munit-tools:variables></munit-tools:then-return>
+    </munit-tools:mock-when>
+    <munit-tools:mock-when processor="db:select">
+      <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Read opaque Task continuation"/></munit-tools:with-attributes>
+      <munit-tools:then-return><munit-tools:variables><munit-tools:variable key="taskCursorRows" value="#[[]]"/></munit-tools:variables></munit-tools:then-return>
+    </munit-tools:mock-when>
+    <munit-tools:mock-when processor="db:insert">
+      <munit-tools:then-return><munit-tools:payload value="#[{affectedRows: 1}]"/></munit-tools:then-return>
+    </munit-tools:mock-when>
+    <munit-tools:mock-when processor="salesforce:invoke-apex-rest-method">
+      <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Record fenced request failure"/></munit-tools:with-attributes>
+      <munit-tools:then-return><munit-tools:payload value="#[{status: 'FAILED'}]"/></munit-tools:then-return>
+    </munit-tools:mock-when>
+  </munit:before-test>
+
+  <munit:test name="archive-request-requires-protected-reference-sec-02" expectedErrorType="EXPRESSION">
+    <munit:execution>
+      <munit:set-event><munit:payload value="#[{}]"/><munit:attributes value="#[{properties: {}}]"/></munit:set-event>
+      <flow-ref doc:name="Exercise protected event validation" name="archive-request-execute-process"/>
+    </munit:execution>
+  </munit:test>
+
+  <munit:test name="archive-request-duplicate-claim-is-idempotent-fr-28">
+    <munit:behavior>
+      <munit-tools:mock-when processor="salesforce:invoke-apex-rest-method">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Claim protected archive request"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:variables><munit-tools:variable key="claimResult" value="#[{status: 'DUPLICATE'}]"/></munit-tools:variables></munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <munit:set-event>
+        <munit:payload value="#[{data: {payload: {Request_Reference__c: 'request-1'}, event: {EventUuid: 'event-1'}}}]"/>
+        <munit:attributes value="#[{properties: {}}]"/>
+      </munit:set-event>
+      <flow-ref doc:name="Exercise duplicate event delivery" name="archive-request-execute-process"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.status]" expected="#['DUPLICATE']"/>
+      <munit-tools:assert-equals actual="#[payload.requestReference]" expected="#['request-1']"/>
+      <munit-tools:verify-call processor="db:select" times="0"/>
+      <munit-tools:verify-call processor="salesforce:invoke-apex-rest-method" atMost="1">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Store protected result piece"/></munit-tools:with-attributes>
+      </munit-tools:verify-call>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="archive-event-search-uses-real-business-flow-ac-10-ac-11">
+    <munit:behavior>
+      <munit-tools:mock-when processor="salesforce:invoke-apex-rest-method">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Claim protected archive request"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:variables><munit-tools:variable key="claimResult" value="#[{
+          status: 'CLAIMED', operation: 'SEARCH', attemptId: '1', fence: '3',
+          request: {objectTypes: ['Account'], name: 'Synthetic', pageSize: 25}
+        }]"/></munit-tools:variables></munit-tools:then-return>
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="db:select">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Select paged archived records"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:variables><munit-tools:variable key="archiveRows" value="#[[]]"/></munit-tools:variables></munit-tools:then-return>
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="salesforce:invoke-apex-rest-method">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Store protected result piece"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:variables><munit-tools:variable key="storedPieceResult" value="#[{status: 'STORED'}]"/></munit-tools:variables></munit-tools:then-return>
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="salesforce:invoke-apex-rest-method">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Finalize protected archive request"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:payload value="#[{status: 'READY'}]"/></munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <munit:set-event><munit:payload value="#[{requestReference: 'request-2'}]"/><munit:attributes value="#[{properties: {EventUuid: 'event-2'}}]"/></munit:set-event>
+      <flow-ref doc:name="Exercise event entry and real search modules" name="archive-request-event-main"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.status]" expected="#['COMPLETED']"/>
+      <munit-tools:verify-call processor="db:select" times="1">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Select paged archived records"/></munit-tools:with-attributes>
+      </munit-tools:verify-call>
+      <munit-tools:verify-call processor="salesforce:invoke-apex-rest-method" atLeast="1">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Finalize protected archive request"/></munit-tools:with-attributes>
+      </munit-tools:verify-call>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="archive-get-by-id-paginates-related-tasks-ac-09">
+    <munit:behavior>
+      <munit-tools:mock-when processor="db:select">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Select archived parent"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:variables><munit-tools:variable key="parentRows" value="#[[{salesforce_id: '001000000000001AAA', object_type: 'Account', name: 'Synthetic Account', is_soft_deleted: false, archive_revision: 7}]]"/></munit-tools:variables></munit-tools:then-return>
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="db:select">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Select paged related Tasks"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:variables><munit-tools:variable key="taskRows" value="#[[
+          {salesforce_id: '00T000000000001AAA', object_type: 'Task', name: 'Call', is_soft_deleted: false, total_count: 26, archive_revision: 7}
+        ]]"/></munit-tools:variables></munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <munit:set-event><munit:payload value="#[{objectType: 'Account', salesforceId: '001000000000001AAA', taskPageSize: 25}]"/></munit:set-event>
+      <flow-ref doc:name="Exercise real by-id business flow" name="archive-get-by-id-process"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.items[0].id]" expected="#['001000000000001AAA']"/>
+      <munit-tools:assert-equals actual="#[payload.items[0].tasks[0].id]" expected="#['00T000000000001AAA']"/>
+      <munit-tools:assert-equals actual="#[payload.page.total]" expected="#[26]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="archive-search-rejects-invalid-object-err-10" expectedErrorType="EXPRESSION">
+    <munit:execution>
+      <munit:set-event><munit:payload value="#[{objectTypes: ['Contact'], name: 'Synthetic'}]"/></munit:set-event>
+      <flow-ref doc:name="Exercise search request guard" name="archive-search-process"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="archive-fragment-returns-bounded-field-piece-ac-33">
+    <munit:behavior>
+      <munit-tools:mock-when processor="db:select">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Select one bounded archive field fragment"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:variables><munit-tools:variable key="fragmentRows" value="#[[{
+          object_type: 'Account',
+          salesforce_id: '001000000000001AAA',
+          archive_revision: 4,
+          fragment_value: 'Synthetic description',
+          full_length: 21
+        }]]"/></munit-tools:variables></munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <munit:set-event><munit:payload value="#[{
+        objectType: 'Account',
+        salesforceId: '001000000000001AAA',
+        field: 'Name',
+        archiveRevision: 4,
+        fragmentOffset: 0,
+        fragmentSize: 1000
+      }]"/></munit:set-event>
+      <flow-ref doc:name="Exercise oversized field fragment flow" name="archive-record-fragment-process"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.value]" expected="#['Synthetic description']"/>
+      <munit-tools:assert-equals actual="#[payload.final]" expected="#[true]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="archive-search-rejects-changed-snapshot-fr-41" expectedErrorType="ARCHIVE:SNAPSHOT_CHANGED">
+    <munit:execution>
+      <munit:set-event><munit:payload value="#[{
+        objectTypes: ['Account'],
+        name: 'Synthetic',
+        pageSize: 25,
+        archiveRevision: 6,
+        cursorToken: '00000000-0000-0000-0000-000000000001'
+      }]"/></munit:set-event>
+      <flow-ref doc:name="Exercise stale paging continuation" name="archive-search-process"/>
+    </munit:execution>
+  </munit:test>
+</mule>

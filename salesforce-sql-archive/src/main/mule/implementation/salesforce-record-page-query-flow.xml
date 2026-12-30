@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+ xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd">
+  <flow name="salesforce-record-page-query-process" doc:description="FR-01 FR-10 DR-11">
+    <salesforce:query doc:name="Query exportable Salesforce archive records" config-ref="salesforce-config"
+      readTimeout="${salesforce.requestTimeoutMs}" readTimeoutUnit="MILLISECONDS">
+      <salesforce:salesforce-query><![CDATA[#[vars.salesforceQuery]]]></salesforce:salesforce-query>
+      <salesforce:parameters><![CDATA[#[{watermark: vars.committedWatermark, runStartUtc: vars.runStartUtc}]]]></salesforce:parameters>
+    </salesforce:query>
+  </flow>
+</mule>

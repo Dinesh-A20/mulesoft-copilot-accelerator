@@ -1,0 +1,253 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+ xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:db="http://www.mulesoft.org/schema/mule/db"
+ xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+ http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd
+ http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd">
+  <flow name="salesforce-sql-archive-process" doc:description="FR-04 FR-08 FR-10 FR-11 FR-12 FR-13 FR-14 FR-15 ERR-01 ERR-02 ERR-03 ERR-06 ERR-07">
+    <salesforce:get-server-timestamp doc:name="Read authoritative Salesforce server time"
+      config-ref="salesforce-config" readTimeout="${salesforce.requestTimeoutMs}"
+      readTimeoutUnit="MILLISECONDS" target="salesforceServerTimestamp"/>
+    <choice doc:name="Require authoritative Salesforce source boundary">
+      <when expression="#[vars.salesforceServerTimestamp == null]">
+        <raise-error doc:name="Reject missing Salesforce source time" type="ARCHIVE:SOURCE_TIME_UNAVAILABLE"
+          description="Synchronization cannot advance with a local-clock boundary"/>
+      </when>
+    </choice>
+    <ee:transform doc:name="Initialize bounded archive run context">
+      <ee:variables>
+        <ee:set-variable variableName="runId"><![CDATA[vars.runId default uuid()]]></ee:set-variable>
+        <ee:set-variable variableName="runStartUtc"><![CDATA[vars.runStartUtc default (vars.salesforceServerTimestamp as DateTime)]]></ee:set-variable>
+        <ee:set-variable variableName="objectTypes"><![CDATA[['Account', 'Opportunity', 'Task']]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <set-variable doc:name="Prepare UTC SQL watermark" variableName="runStartSqlUtc"
+      value="#[(vars.runStartUtc >> 'UTC') as LocalDateTime]"/>
+    <db:insert doc:name="Create archive run record" config-ref="sql-archive-config">
+      <db:sql>INSERT INTO dbo.archive_run (run_id,correlation_id,candidate_watermark,status,started_utc)
+VALUES (:runId,:correlationId,:candidateWatermark,'RUNNING',SYSUTCDATETIME())</db:sql>
+      <db:input-parameters><![CDATA[#[{runId: vars.runId, correlationId: correlationId, candidateWatermark: vars.runStartSqlUtc}]]]></db:input-parameters>
+    </db:insert>
+    <foreach doc:name="Synchronize approved Salesforce object types" collection="#[vars.objectTypes]">
+      <set-variable doc:name="Capture current archive object type" variableName="objectType" value="#[payload]"/>
+      <db:stored-procedure doc:name="Acquire object synchronization run lock" config-ref="sql-archive-config">
+        <db:sql>{ call dbo.begin_archive_object_run(:objectType, :runId, :candidateWatermark) }</db:sql>
+        <db:input-parameters><![CDATA[#[{objectType: vars.objectType, runId: vars.runId, candidateWatermark: vars.runStartSqlUtc}]]]></db:input-parameters>
+      </db:stored-procedure>
+      <db:select doc:name="Read committed synchronization watermark" config-ref="sql-archive-config" target="syncState">
+        <db:sql>SELECT committed_watermark, active_run_id FROM dbo.archive_sync_state WHERE object_type = :objectType</db:sql>
+        <db:input-parameters><![CDATA[#[{objectType: vars.objectType}]]]></db:input-parameters>
+      </db:select>
+      <set-variable doc:name="Preserve committed watermark" variableName="committedWatermark" value="#[vars.syncState[0].committed_watermark]"/>
+      <choice doc:name="Block unverified deletion coverage gap">
+        <when expression="#[vars.committedWatermark != null and vars.committedWatermark &lt; (vars.runStartUtc - |P15D|)]">
+          <raise-error doc:name="Reject expired deletion coverage window" type="ARCHIVE:DELETION_COVERAGE_GAP"
+            description="The prior checkpoint is outside Salesforce deletion-log history and requires a full reconciliation"/>
+        </when>
+      </choice>
+      <set-variable doc:name="Preserve safe deleted record window start" variableName="deletedWindowStart"
+        value="#[vars.committedWatermark]"/>
+      <ee:transform doc:name="Build bounded Salesforce active-record query">
+        <ee:variables>
+          <ee:set-variable variableName="salesforceQuery"><![CDATA[%dw 2.0
+import fail from dw::Runtime
+output application/java
+var configuredFields =
+  vars.salesforceFieldInventory[vars.objectType]
+    default (if (vars.objectType == "Account") p('salesforce.fields.account')
+    else if (vars.objectType == "Opportunity") p('salesforce.fields.opportunity')
+    else p('salesforce.fields.task'))
+var changedWindow = if (vars.committedWatermark == null) ""
+  else " AND SystemModstamp > :watermark"
+var base = if (vars.objectType == "Task")
+  "SELECT " ++ configuredFields ++ ", What.Type FROM Task WHERE What.Type IN ('Account','Opportunity')"
+  else "SELECT " ++ configuredFields ++ " FROM " ++ vars.objectType ++ " WHERE Id != null"
+---
+if (isEmpty(configuredFields))
+  fail("Approved Salesforce field inventory is required before synchronization")
+else base ++ changedWindow ++ " AND SystemModstamp <= :runStartUtc ORDER BY SystemModstamp, Id"]]></ee:set-variable>
+          <ee:set-variable variableName="salesforceCountQuery"><![CDATA[%dw 2.0
+output application/java
+var changedWindow = if (vars.committedWatermark == null) ""
+  else " AND SystemModstamp > :watermark"
+var base = if (vars.objectType == "Task")
+  "SELECT COUNT(Id) FROM Task WHERE What.Type IN ('Account','Opportunity')"
+  else "SELECT COUNT(Id) FROM " ++ vars.objectType ++ " WHERE Id != null"
+---
+base ++ changedWindow ++ " AND SystemModstamp <= :runStartUtc"]]></ee:set-variable>
+        </ee:variables>
+      </ee:transform>
+      <salesforce:query
+        doc:name="Count complete active Salesforce window" config-ref="salesforce-config"
+        readTimeout="${salesforce.requestTimeoutMs}" readTimeoutUnit="MILLISECONDS" target="activeWindowCount">
+        <salesforce:salesforce-query><![CDATA[#[vars.salesforceCountQuery]]]></salesforce:salesforce-query>
+        <salesforce:parameters><![CDATA[#[{watermark: vars.committedWatermark, runStartUtc: vars.runStartUtc}]]]></salesforce:parameters>
+      </salesforce:query>
+      <try doc:name="Process active Salesforce records">
+        <flow-ref doc:name="Query active Salesforce record window" name="salesforce-record-page-query-process"/>
+        <foreach doc:name="Consume complete paged active Salesforce result" collection="#[payload]">
+          <try doc:name="Upsert and verify one active record">
+            <set-variable doc:name="Preserve source record object type" variableName="sourceRecordObjectType" value="#[vars.objectType]"/>
+            <set-variable doc:name="Set source archive operation" variableName="archiveOperation" value="ACTIVE_QUERY"/>
+            <ee:transform doc:name="Map Salesforce record to SQL archive command"><ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+(payload ++ {objectType: vars.sourceRecordObjectType})]]></ee:set-payload></ee:message></ee:transform>
+            <ee:transform doc:name="Normalize archive record fields"><ee:message><ee:set-payload resource="dwl/salesforce-to-archive-record.dwl"/></ee:message></ee:transform>
+            <set-variable doc:name="Preserve normalized archive record" variableName="archiveRecord" value="#[payload]"/>
+            <db:insert doc:name="Stage active record reconciliation identity" config-ref="sql-archive-config">
+              <db:sql>INSERT INTO dbo.archive_run_item (run_id,object_type,salesforce_id,operation,outcome,reconciled)
+VALUES (:runId,:objectType,:salesforceId,'ACTIVE_QUERY','PENDING',0)</db:sql>
+              <db:input-parameters><![CDATA[#[{runId: vars.runId, objectType: vars.archiveRecord.objectType, salesforceId: vars.archiveRecord.salesforceId}]]]></db:input-parameters>
+            </db:insert>
+            <db:stored-procedure doc:name="Upsert one archive record idempotently" config-ref="sql-archive-config">
+              <db:sql>{ call dbo.upsert_archive_record(:objectType,:salesforceId,:name,:createdUtc,:lastModifiedUtc,:systemModstampUtc,:parentObjectType,:parentSalesforceId,:payloadJson,:isSoftDeleted,:runId) }</db:sql>
+              <db:input-parameters><![CDATA[#[{
+objectType: vars.archiveRecord.objectType,
+salesforceId: vars.archiveRecord.salesforceId,
+name: vars.archiveRecord.name,
+createdUtc: vars.archiveRecord.createdUtc,
+lastModifiedUtc: vars.archiveRecord.lastModifiedUtc,
+systemModstampUtc: vars.archiveRecord.systemModstampUtc,
+parentObjectType: vars.archiveRecord.parentObjectType,
+parentSalesforceId: vars.archiveRecord.parentSalesforceId,
+payloadJson: vars.archiveRecord.payloadJson,
+isSoftDeleted: vars.archiveRecord.isSoftDeleted,
+runId: vars.runId
+}]]]></db:input-parameters>
+            </db:stored-procedure>
+            <db:select doc:name="Verify archived record and parent relationship" config-ref="sql-archive-config" target="verificationRows">
+              <db:sql>SELECT r.object_type,r.salesforce_id,r.parent_object_type,r.parent_salesforce_id
+FROM dbo.archive_record r
+WHERE r.object_type=:objectType AND r.salesforce_id=:salesforceId
+  AND r.run_id=:runId
+  AND (r.object_type &lt;&gt; 'Task' OR EXISTS (
+    SELECT 1 FROM dbo.archive_record p
+    WHERE p.object_type=r.parent_object_type
+      AND p.salesforce_id=r.parent_salesforce_id
+      AND p.is_soft_deleted=0))</db:sql>
+              <db:input-parameters><![CDATA[#[{objectType: vars.archiveRecord.objectType, salesforceId: vars.archiveRecord.salesforceId, runId: vars.runId}]]]></db:input-parameters>
+            </db:select>
+            <choice doc:name="Delete only a fully reconciled Task">
+              <when expression="#[vars.archiveRecord.objectType == 'Task' and !isEmpty(vars.verificationRows)]">
+                <set-variable doc:name="Classify Task delete operation" variableName="archiveOperation" value="TASK_DELETE"/>
+                <set-payload doc:name="Prepare verified Task deletion request" value="#[vars.archiveRecord ++ {reconciled: true}]"/>
+                <flow-ref doc:name="Delete and verify archived Task" name="salesforce-task-delete-process"/>
+              </when>
+              <when expression="#[isEmpty(vars.verificationRows)]">
+                <raise-error doc:name="Reject incomplete archive reconciliation" type="ARCHIVE:RECONCILIATION_FAILED" description="Archive row or parent relationship was not verified"/>
+              </when>
+            </choice>
+            <db:update doc:name="Mark active record reconciled" config-ref="sql-archive-config">
+              <db:sql>UPDATE dbo.archive_run_item SET outcome='COMPLETED',reconciled=1
+WHERE run_id=:runId AND object_type=:objectType AND salesforce_id=:salesforceId AND operation='ACTIVE_QUERY'</db:sql>
+              <db:input-parameters><![CDATA[#[{runId: vars.runId, objectType: vars.archiveRecord.objectType, salesforceId: vars.archiveRecord.salesforceId}]]]></db:input-parameters>
+            </db:update>
+            <error-handler>
+              <on-error-continue enableNotifications="false" logException="false" type="ANY">
+                <db:insert doc:name="Persist replayable active-record failure" config-ref="sql-archive-config">
+                  <db:sql>INSERT INTO dbo.archive_failed_item (run_id,correlation_id,object_type,salesforce_id,operation,failure_category,remediation_detail)
+VALUES (:runId,:correlationId,:objectType,:salesforceId,:operation,:failureCategory,'Review run correlation and authorized source state')</db:sql>
+                  <db:input-parameters><![CDATA[#[{
+runId: vars.runId,
+correlationId: correlationId,
+objectType: vars.archiveRecord.objectType default vars.objectType,
+salesforceId: vars.archiveRecord.salesforceId default 'UNKNOWN',
+operation: vars.archiveOperation default 'ACTIVE_QUERY',
+failureCategory: error.errorType.identifier
+}]]]></db:input-parameters>
+                </db:insert>
+              </on-error-continue>
+            </error-handler>
+          </try>
+        </foreach>
+        <flow-ref doc:name="Query deleted Salesforce record window" name="salesforce-deleted-record-page-query-process"/>
+        <set-variable doc:name="Preserve deleted record source count"
+          variableName="deletedWindowCount" value="#[sizeOf(payload.deletedRecords default [])]"/>
+        <foreach doc:name="Classify each deleted Salesforce record" collection="#[payload.deletedRecords default []]">
+          <set-variable doc:name="Preserve deleted source identity" variableName="deletedRecord" value="#[payload]"/>
+          <db:select doc:name="Read integration Task deletion marker" config-ref="sql-archive-config" target="deletionMarkerRows">
+            <db:sql>SELECT archive_delete_verified_at FROM dbo.archive_record
+WHERE object_type=:objectType AND salesforce_id=:salesforceId</db:sql>
+            <db:input-parameters><![CDATA[#[{objectType: vars.objectType, salesforceId: vars.deletedRecord.id}]]]></db:input-parameters>
+          </db:select>
+          <choice doc:name="Keep integration-deleted Task or soft-delete source record">
+            <when expression="#[vars.objectType == 'Task' and !isEmpty(vars.deletionMarkerRows) and vars.deletionMarkerRows[0].archive_delete_verified_at != null]">
+              <set-payload doc:name="Retain integration-deleted Task archive" value="#[{retained: true}]"/>
+            </when>
+            <otherwise>
+              <db:stored-procedure doc:name="Soft-delete externally deleted archive record" config-ref="sql-archive-config">
+                <db:sql>{ call dbo.soft_delete_archive_record(:objectType,:salesforceId,:deletedAt,:runId) }</db:sql>
+                <db:input-parameters><![CDATA[#[{objectType: vars.objectType, salesforceId: vars.deletedRecord.id, deletedAt: if (vars.deletedRecord.deletedDate == null) null else ((vars.deletedRecord.deletedDate as DateTime >> 'UTC') as LocalDateTime), runId: vars.runId}]]]></db:input-parameters>
+              </db:stored-procedure>
+            </otherwise>
+          </choice>
+          <db:insert doc:name="Record reconciled deletion outcome" config-ref="sql-archive-config">
+            <db:sql>INSERT INTO dbo.archive_run_item (run_id,object_type,salesforce_id,operation,outcome,reconciled)
+VALUES (:runId,:objectType,:salesforceId,'SOFT_DELETE','COMPLETED',1)</db:sql>
+            <db:input-parameters><![CDATA[#[{runId: vars.runId, objectType: vars.objectType, salesforceId: vars.deletedRecord.id}]]]></db:input-parameters>
+          </db:insert>
+        </foreach>
+        <db:insert doc:name="Record expected object source count" config-ref="sql-archive-config">
+          <db:sql>INSERT INTO dbo.archive_run_object (run_id,object_type,expected_count)
+VALUES (:runId,:objectType,:expectedCount)</db:sql>
+          <db:input-parameters><![CDATA[#[{
+runId: vars.runId,
+objectType: vars.objectType,
+expectedCount: (vars.activeWindowCount[0].expr0 default 0 as Number) + (vars.deletedWindowCount default 0)
+}]]]></db:input-parameters>
+        </db:insert>
+        <error-handler>
+          <on-error-continue enableNotifications="false" logException="false" type="ANY">
+            <db:insert doc:name="Persist object-window failure" config-ref="sql-archive-config">
+              <db:sql>INSERT INTO dbo.archive_failed_item (run_id,correlation_id,object_type,salesforce_id,operation,failure_category,remediation_detail)
+VALUES (:runId,:correlationId,:objectType,'WINDOW','ACTIVE_QUERY',:failureCategory,'Review run correlation and authorized source state')</db:sql>
+              <db:input-parameters><![CDATA[#[{runId: vars.runId, correlationId: correlationId, objectType: vars.objectType, failureCategory: error.errorType.identifier}]]]></db:input-parameters>
+            </db:insert>
+          </on-error-continue>
+        </error-handler>
+      </try>
+    </foreach>
+    <db:select doc:name="Reconcile archive run identities and failures" config-ref="sql-archive-config" target="failedItems">
+      <db:sql>SELECT
+ (SELECT COUNT(1) FROM dbo.archive_failed_item WHERE run_id=:runId AND replay_state IN ('OPEN','IN_PROGRESS')) AS failed_count,
+ (SELECT COUNT(1) FROM dbo.archive_run_item WHERE run_id=:runId AND reconciled=0) AS unresolved_count,
+ (SELECT COUNT(1) FROM dbo.archive_run_item WHERE run_id=:runId AND reconciled=1) AS reconciled_count,
+ (SELECT SUM(expected_count) FROM dbo.archive_run_object WHERE run_id=:runId) AS expected_count</db:sql>
+      <db:input-parameters><![CDATA[#[{runId: vars.runId}]]]></db:input-parameters>
+    </db:select>
+    <foreach doc:name="Finalize each object synchronization state" collection="#[vars.objectTypes]">
+      <db:stored-procedure doc:name="Commit or retain synchronization watermark" config-ref="sql-archive-config">
+        <db:sql>{ call dbo.finalize_archive_object_run(:runId,:candidateWatermark,:objectType,:complete,:failedCount) }</db:sql>
+        <db:input-parameters><![CDATA[#[{
+runId: vars.runId,
+candidateWatermark: vars.runStartSqlUtc,
+objectType: payload,
+complete: if (vars.failedItems[0].failed_count == 0 and vars.failedItems[0].unresolved_count == 0 and vars.failedItems[0].reconciled_count == vars.failedItems[0].expected_count) 1 else 0,
+failedCount: vars.failedItems[0].failed_count
+}]]]></db:input-parameters>
+      </db:stored-procedure>
+    </foreach>
+    <db:stored-procedure doc:name="Finalize archive run after all object reconciliation" config-ref="sql-archive-config">
+      <db:sql>{ call dbo.finalize_archive_run(:runId,:complete,:failedCount) }</db:sql>
+      <db:input-parameters><![CDATA[#[{
+        runId: vars.runId,
+        complete: if (vars.failedItems[0].failed_count == 0 and vars.failedItems[0].unresolved_count == 0 and vars.failedItems[0].reconciled_count == vars.failedItems[0].expected_count) 1 else 0,
+        failedCount: vars.failedItems[0].failed_count
+      }]]]></db:input-parameters>
+    </db:stored-procedure>
+    <ee:transform doc:name="Build archive run outcome">
+      <ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  runId: vars.runId,
+  status: if (vars.failedItems[0].failed_count == 0 and vars.failedItems[0].unresolved_count == 0 and vars.failedItems[0].reconciled_count == vars.failedItems[0].expected_count) "SUCCESS" else "WARNING",
+  failedCount: vars.failedItems[0].failed_count
+}]]></ee:set-payload></ee:message>
+    </ee:transform>
+    <logger doc:name="Log archive run completion" level="INFO" message="#[%dw 2.0 output text/plain --- '✅ archive-run-complete\n----------------------\n' ++ write({correlationId: correlationId, applicationName: p('app.name'), environment: p('app.env'), flowName: flow.name, status: payload.status, failedCount: payload.failedCount}, 'application/json')]"/>
+  </flow>
+</mule>

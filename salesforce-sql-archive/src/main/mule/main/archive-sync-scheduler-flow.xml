@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation">
+  <flow name="archive-sync-scheduler-main" doc:description="FR-05 NFR-03" initialState="${archive.schedule.initial-state}">
+    <scheduler doc:name="Start daily archive at 02:00 IST">
+      <scheduling-strategy><cron expression="0 0 2 * * ?" timeZone="${archive.schedule.timeZone}"/></scheduling-strategy>
+    </scheduler>
+    <ee:transform xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" doc:name="Initialize archive run context">
+      <ee:variables><ee:set-variable variableName="runId"><![CDATA[uuid()]]></ee:set-variable></ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Run Salesforce SQL archive" name="salesforce-sql-archive-process"/>
+  </flow>
+</mule>

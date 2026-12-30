@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+ xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+ xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd">
+  <flow name="archive-request-event-main" initialState="${salesforce.requestEvent.initial-state}"
+    doc:description="FR-05 FR-07 FR-28 FR-29 FR-30 FR-31 SEC-02 SEC-09">
+    <salesforce:replay-channel-listener
+      doc:name="Listen for protected archive request events"
+      config-ref="salesforce-config"
+      streamingChannel="${salesforce.requestEvent.channel}" replayOption="FROM_LAST_REPLAY_ID"/>
+    <flow-ref doc:name="Execute protected archive request" name="archive-request-execute-process"/>
+    <logger doc:name="Log protected archive request outcome" level="INFO"
+      message="#[%dw 2.0 output text/plain --- '✅ archive-request-complete\n-------------------------\n' ++ write({correlationId: correlationId, applicationName: p('app.name'), environment: p('app.env'), flowName: flow.name, status: payload.status default 'PROCESSED'}, 'application/json')]"/>
+    <error-handler>
+      <on-error-propagate type="ANY" logException="false" enableNotifications="false">
+        <logger doc:name="Log unreconciled archive request failure" level="ERROR"
+          message="#[%dw 2.0 output text/plain --- '❌ archive-request-failed\n-----------------------\n' ++ write({correlationId: correlationId, applicationName: p('app.name'), environment: p('app.env'), flowName: flow.name, errorType: error.errorType.identifier}, 'application/json')]"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+</mule>

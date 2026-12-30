@@ -1,0 +1,35 @@
+{
+  "name": "salesforce-sql-archive-api",
+  "minMuleVersion": "4.9.4",
+  "javaSpecificationVersions": [
+    "17"
+  ],
+  "secureProperties": [
+    "salesforce.secure.jwt.private-key-reference",
+    "salesforce.secure.jwt.client-id",
+    "salesforce.secure.jwt.keystore-password",
+    "salesforce.secure.jwt.certificate-alias",
+    "sql.secure.archive.username",
+    "sql.secure.archive.password"
+  ],
+  "configs": [
+    "config/global-config.xml",
+    "config/salesforce-config.xml",
+    "config/sql-archive-config.xml",
+    "main/main-flow.xml",
+    "main/archive-sync-scheduler-flow.xml",
+    "main/archive-operator-dispatch-flow.xml",
+    "main/archive-failed-item-replay-flow.xml",
+    "implementation/archive-request-execute-flow.xml",
+    "implementation/archive-operator-request-flow.xml",
+    "implementation/archive-operator-dispatch-flow.xml",
+    "implementation/archive-record-fragment-flow.xml",
+    "implementation/archive-sync-flow.xml",
+    "implementation/salesforce-record-page-query-flow.xml",
+    "implementation/salesforce-deleted-record-query-flow.xml",
+    "implementation/salesforce-task-delete-flow.xml",
+    "implementation/archive-failed-item-replay-flow.xml",
+    "implementation/archive-get-by-id-flow.xml",
+    "implementation/archive-search-flow.xml"
+  ]
+}

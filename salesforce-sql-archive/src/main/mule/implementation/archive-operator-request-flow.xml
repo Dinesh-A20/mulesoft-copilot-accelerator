@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+ xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+ xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+ xmlns:db="http://www.mulesoft.org/schema/mule/db"
+ xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+ http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd
+ http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd">
+  <flow name="archive-operator-request-process" doc:description="FR-05 ERR-04 ERR-05 CON-07 SEC-13">
+    <ee:transform doc:name="Validate protected operator command">
+      <ee:message><ee:set-payload resource="dwl/validate-operator-command.dwl"/></ee:message>
+    </ee:transform>
+    <set-variable doc:name="Preserve protected operator command" variableName="operatorCommand" value="#[payload]"/>
+    <salesforce:invoke-apex-rest-method
+      doc:name="Verify current operator assignment"
+      config-ref="salesforce-config"
+      className="${salesforce.requestEvent.apexClass}"
+      methodName="handleRequest^/archive/mule/v1/*^HttpPost^void"
+      target="operatorAuthorization" targetValue="#[payload.handleRequestOutput]">
+      <salesforce:request><![CDATA[#[{body: (vars.operatorCommand - "commandExpiresUtc") ++ {
+        commandExpiresUtc: (vars.operatorCommand.commandExpiresUtc >> "UTC") as String {format: "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"},
+        action: 'AUTHORIZE_OPERATOR'
+      }}]]]></salesforce:request>
+    </salesforce:invoke-apex-rest-method>
+    <choice doc:name="Route authorized operator command">
+      <when expression="#[vars.operatorAuthorization.authorized == true and vars.operatorCommand.commandKind == 'STATUS']">
+        <db:select doc:name="Read bounded operator job status" config-ref="sql-archive-config" target="operatorStatusRows">
+          <db:sql>SELECT TOP (25) command_reference,state,command_kind,created_utc,updated_utc,outcome_summary
+FROM dbo.archive_operator_job
+WHERE actor_id=:actorId
+ORDER BY created_utc DESC</db:sql>
+          <db:input-parameters><![CDATA[#[{actorId: vars.operatorCommand.actorId}]]]></db:input-parameters>
+        </db:select>
+        <set-payload doc:name="Return protected operator status"
+          value="#[{status: 'READY', items: vars.operatorStatusRows}]"/>
+      </when>
+      <when expression="#[vars.operatorAuthorization.authorized == true]">
+        <set-variable doc:name="Prepare UTC operator job parameters" variableName="operatorJobParameters"
+          value="#[(vars.operatorCommand - 'commandExpiresUtc') ++ {
+            commandExpiresUtc: (vars.operatorCommand.commandExpiresUtc >> 'UTC') as LocalDateTime
+          }]"/>
+        <db:stored-procedure doc:name="Admit one durable operator job" config-ref="sql-archive-config"
+          target="admittedOperatorJob" targetValue="#[(payload.resultSet1 default []) map $]">
+          <db:sql>{ call dbo.admit_archive_operator_job(:commandReference,:actorId,:commandKind,:selectedItemId,:commandExpiresUtc) }</db:sql>
+          <db:input-parameters><![CDATA[#[vars.operatorJobParameters]]]></db:input-parameters>
+        </db:stored-procedure>
+        <set-payload doc:name="Return durable operator receipt" value="#[{
+          status: 'ACCEPTED',
+          commandReference: vars.operatorCommand.commandReference,
+          jobState: vars.admittedOperatorJob[0].state default 'ADMITTED'
+        }]"/>
+      </when>
+      <otherwise>
+        <raise-error doc:name="Reject unauthorized operator command" type="ARCHIVE:OPERATOR_FORBIDDEN"
+          description="The stored actor no longer has the required direct operator permission"/>
+      </otherwise>
+    </choice>
+  </flow>
+</mule>

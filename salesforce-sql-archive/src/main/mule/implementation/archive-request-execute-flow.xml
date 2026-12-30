@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+ xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+ xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+ xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+ http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd">
+  <flow name="archive-request-execute-process"
+    doc:description="FR-07 FR-28 FR-29 FR-30 FR-31 FR-38 FR-39 FR-40 ERR-10 ERR-11 SEC-02">
+    <ee:transform doc:name="Validate protected request event">
+      <ee:message><ee:set-payload resource="dwl/validate-request-event.dwl"/></ee:message>
+    </ee:transform>
+    <set-variable doc:name="Preserve protected request event" variableName="requestEvent" value="#[payload]"/>
+    <salesforce:invoke-apex-rest-method
+      doc:name="Claim protected archive request"
+      config-ref="salesforce-config"
+      className="${salesforce.requestEvent.apexClass}"
+      methodName="handleRequest^/archive/mule/v1/*^HttpPost^void"
+      target="claimResult" targetValue="#[payload.handleRequestOutput]">
+      <salesforce:request><![CDATA[#[{body: {
+        action: 'CLAIM',
+        requestReference: vars.requestEvent.requestReference,
+        eventUuid: vars.requestEvent.eventUuid,
+        correlationId: correlationId
+      }}]]]></salesforce:request>
+    </salesforce:invoke-apex-rest-method>
+    <set-variable doc:name="Preserve fenced request claim" variableName="requestClaim"
+      value="#[vars.claimResult]"/>
+    <choice doc:name="Route protected request claim">
+      <when expression="#[vars.requestClaim.status == 'CLAIMED']">
+        <choice doc:name="Route claimed archive operation">
+          <when expression="#[vars.requestClaim.operation == 'SEARCH']">
+            <set-payload doc:name="Prepare claimed search request" value="#[vars.requestClaim.request]"/>
+            <flow-ref doc:name="Execute archive search" name="archive-search-process"/>
+          </when>
+          <when expression="#[vars.requestClaim.operation == 'GET_BY_ID']">
+            <set-payload doc:name="Prepare claimed by-id request" value="#[vars.requestClaim.request]"/>
+            <flow-ref doc:name="Execute archive lookup" name="archive-get-by-id-process"/>
+          </when>
+          <when expression="#[vars.requestClaim.operation == 'FRAGMENT']">
+            <set-payload doc:name="Prepare claimed fragment request" value="#[vars.requestClaim.request]"/>
+            <flow-ref doc:name="Execute archive field fragment" name="archive-record-fragment-process"/>
+          </when>
+          <when expression="#[vars.requestClaim.operation == 'OPERATOR']">
+            <set-payload doc:name="Prepare claimed operator command" value="#[vars.requestClaim.request]"/>
+            <flow-ref doc:name="Execute privileged operator command" name="archive-operator-request-process"/>
+          </when>
+          <otherwise>
+            <raise-error doc:name="Reject unsupported archive operation" type="ARCHIVE:INVALID_OPERATION"
+              description="The claimed operation is not supported"/>
+          </otherwise>
+        </choice>
+        <ee:transform doc:name="Split protected result into bounded pieces">
+          <ee:message><ee:set-payload resource="dwl/archive-result-to-pieces.dwl"/></ee:message>
+        </ee:transform>
+        <set-variable doc:name="Preserve protected result pieces" variableName="resultPieces" value="#[payload]"/>
+        <foreach doc:name="Store fenced protected result pieces" collection="#[vars.resultPieces]">
+          <salesforce:invoke-apex-rest-method
+            doc:name="Store protected result piece"
+            config-ref="salesforce-config"
+            className="${salesforce.requestEvent.apexClass}"
+            methodName="handleRequest^/archive/mule/v1/*^HttpPost^void"
+            target="storedPieceResult">
+            <salesforce:request><![CDATA[#[{body: {
+              action: 'STORE_PIECE',
+              requestReference: vars.requestEvent.requestReference,
+              attemptId: vars.requestClaim.attemptId,
+              fence: vars.requestClaim.fence,
+              piece: payload
+            }}]]]></salesforce:request>
+          </salesforce:invoke-apex-rest-method>
+        </foreach>
+        <salesforce:invoke-apex-rest-method
+          doc:name="Finalize protected archive request"
+          config-ref="salesforce-config"
+          className="${salesforce.requestEvent.apexClass}"
+          methodName="handleRequest^/archive/mule/v1/*^HttpPost^void">
+          <salesforce:request><![CDATA[#[{body: {
+            action: 'FINALIZE',
+            requestReference: vars.requestEvent.requestReference,
+            attemptId: vars.requestClaim.attemptId,
+            fence: vars.requestClaim.fence,
+            pieceCount: sizeOf(vars.resultPieces),
+            correlationId: correlationId
+          }}]]]></salesforce:request>
+        </salesforce:invoke-apex-rest-method>
+        <set-payload doc:name="Return protected request outcome" value="#[{status: 'COMPLETED', requestReference: vars.requestEvent.requestReference}]"/>
+      </when>
+      <when expression="#[vars.requestClaim.status == 'DUPLICATE' or vars.requestClaim.status == 'TERMINAL']">
+        <set-payload doc:name="Return idempotent duplicate outcome"
+          value="#[{status: vars.requestClaim.status, requestReference: vars.requestEvent.requestReference}]"/>
+      </when>
+      <otherwise>
+        <raise-error doc:name="Reject unclaimed archive request" type="ARCHIVE:REQUEST_NOT_CLAIMED"
+          description="Protected request state did not return a current claim"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate type="ANY" logException="false" enableNotifications="false">
+        <choice doc:name="Record failure only for a current fenced claim">
+          <when expression="#[vars.requestEvent != null and vars.requestClaim != null and vars.requestClaim.attemptId != null and vars.requestClaim.fence != null]">
+            <salesforce:invoke-apex-rest-method
+              doc:name="Record fenced request failure"
+              config-ref="salesforce-config"
+              className="${salesforce.requestEvent.apexClass}"
+              methodName="handleRequest^/archive/mule/v1/*^HttpPost^void">
+              <salesforce:request><![CDATA[#[{body: {
+                action: 'RECORD_FAILURE',
+                requestReference: vars.requestEvent.requestReference,
+                attemptId: vars.requestClaim.attemptId,
+                fence: vars.requestClaim.fence,
+                category: error.errorType.identifier,
+                correlationId: correlationId
+              }}]]]></salesforce:request>
+            </salesforce:invoke-apex-rest-method>
+          </when>
+        </choice>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+</mule>

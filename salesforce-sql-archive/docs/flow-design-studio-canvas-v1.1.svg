@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1900" height="2850" viewBox="0 0 1900 2850" role="img" aria-labelledby="title desc">
+  <title id="title">Salesforce SQL Archive Studio-style connector canvas</title>
+  <desc id="desc">Component-level lanes for the scheduler, archive process, Salesforce query and Task deletion, HTTP API routes, retrieval processes, and shared error handling. This is a design illustration, not an imported Studio canvas.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L0,6 L9,3 z" fill="#334155"/>
+    </marker>
+    <style>
+      .bg{fill:#f8fafc}.lane{fill:#fff;stroke:#cbd5e1;stroke-width:2}.laneTitle{font:700 24px Arial;fill:#0f172a}.node{fill:#dcfce7;stroke:#15803d;stroke-width:2}.connector{fill:#dbeafe;stroke:#1d4ed8;stroke-width:2}.branch{fill:#fef3c7;stroke:#b45309;stroke-width:2}.error{fill:#fee2e2;stroke:#b91c1c;stroke-width:2}.scope{fill:#f8fafc;stroke:#64748b;stroke-width:2;stroke-dasharray:8 5}.text{font:600 16px Arial;fill:#0f172a;text-anchor:middle}.small{font:14px Arial;fill:#334155;text-anchor:middle}.edge{fill:none;stroke:#334155;stroke-width:2.5;marker-end:url(#arrow)}.branchEdge{fill:none;stroke:#b45309;stroke-width:2.5;marker-end:url(#arrow)}.errorEdge{fill:none;stroke:#b91c1c;stroke-width:2.5;marker-end:url(#arrow)}.legend{font:16px Arial;fill:#334155}
+    </style>
+  </defs>
+  <rect width="1900" height="2850" class="bg"/>
+  <text x="60" y="48" font-family="Arial" font-size="32" font-weight="700" fill="#0f172a">Salesforce SQL Archive — Studio-style planned flow canvas</text>
+  <text x="60" y="76" font-family="Arial" font-size="17" fill="#475569">Illustration only; nodes and registered references correspond to design v1.1 and approved context v1.0.</text>
+
+  <rect x="40" y="105" width="1820" height="150" rx="12" class="lane"/>
+  <text x="65" y="140" class="laneTitle">archive-sync-scheduler-main</text>
+  <rect x="75" y="160" width="240" height="62" rx="8" class="connector"/><text x="195" y="184" class="text">Scheduler</text><text x="195" y="205" class="small">02:00 IST · config ref: scheduler.run-time</text>
+  <rect x="390" y="160" width="250" height="62" rx="8" class="node"/><text x="515" y="184" class="text">Set run variables</text><text x="515" y="205" class="small">runId · correlationId · start UTC</text>
+  <rect x="715" y="160" width="350" height="62" rx="8" class="node"/><text x="890" y="184" class="text">Flow Reference</text><text x="890" y="205" class="small">salesforce-sql-archive-process</text>
+  <rect x="1140" y="160" width="260" height="62" rx="8" class="node"/><text x="1270" y="184" class="text">Logger</text><text x="1270" y="205" class="small">Log archive run accepted</text>
+  <path d="M315 191 H390 M640 191 H715 M1065 191 H1140" class="edge"/>
+
+  <rect x="40" y="275" width="1820" height="570" rx="12" class="lane"/>
+  <text x="65" y="310" class="laneTitle">salesforce-sql-archive-process</text>
+  <rect x="75" y="335" width="250" height="62" rx="8" class="connector"/><text x="200" y="359" class="text">DB Select watermark</text><text x="200" y="380" class="small">sql-archive-config</text>
+  <rect x="390" y="335" width="270" height="62" rx="8" class="connector"/><text x="525" y="359" class="text">DB upsert run header</text><text x="525" y="380" class="small">status RUNNING</text>
+  <path d="M325 366 H390" class="edge"/>
+  <rect x="70" y="420" width="1730" height="340" rx="14" class="scope"/>
+  <text x="90" y="448" class="small" style="text-anchor:start">Try — synchronization batch and local recovery scope</text>
+  <rect x="105" y="470" width="265" height="62" rx="8" class="node"/><text x="237" y="493" class="text">Flow Reference</text><text x="237" y="514" class="small">active-record query</text>
+  <rect x="105" y="545" width="265" height="62" rx="8" class="node"/><text x="237" y="568" class="text">Flow Reference</text><text x="237" y="589" class="small">deleted-record query + classify</text>
+  <rect x="420" y="500" width="210" height="72" rx="8" class="node"/><text x="525" y="525" class="text">For Each</text><text x="525" y="547" class="small">bounded page batch</text>
+  <rect x="680" y="500" width="220" height="72" rx="8" class="node"/><text x="790" y="525" class="text">Transform Message</text><text x="790" y="547" class="small">typed core + JSON overflow</text>
+  <rect x="950" y="500" width="210" height="72" rx="8" class="connector"/><text x="1055" y="525" class="text">DB stage run item</text><text x="1055" y="547" class="small">source Id + expected outcome</text>
+  <rect x="1210" y="500" width="220" height="72" rx="8" class="connector"/><text x="1320" y="525" class="text">DB upsert archive</text><text x="1320" y="547" class="small">object type + Salesforce Id</text>
+  <rect x="1480" y="500" width="255" height="72" rx="8" class="connector"/><text x="1607" y="525" class="text">DB reconciliation select</text><text x="1607" y="547" class="small">identity + parent relationship</text>
+  <path d="M370 501 H395 V536 H420 M370 576 H395 V536 M630 536 H680 M900 536 H950 M1160 536 H1210 M1430 536 H1480" class="edge"/>
+  <polygon points="1585,590 1715,650 1585,710 1455,650" class="branch"/><text x="1585" y="640" class="text">Verified Task?</text><text x="1585" y="665" class="small">only Task + archive passed</text>
+  <rect x="1050" y="620" width="330" height="62" rx="8" class="node"/><text x="1215" y="644" class="text">Flow Reference</text><text x="1215" y="665" class="small">salesforce-task-delete-process</text>
+  <rect x="620" y="620" width="320" height="62" rx="8" class="connector"/><text x="780" y="644" class="text">DB insert failed item</text><text x="780" y="665" class="small">runId · correlationId · bounded detail</text>
+  <path d="M1607 572 V590" class="edge"/>
+  <path d="M1455 650 H1380" class="branchEdge"/><text x="1420" y="635" class="small">yes</text>
+  <path d="M1585 710 V735 H780 V682" class="errorEdge"/><text x="1510" y="730" class="small" style="fill:#b91c1c">no / unknown</text>
+  <path d="M1050 650 H940" class="edge"/>
+  <rect x="350" y="620" width="190" height="62" rx="8" class="connector"/><text x="445" y="644" class="text">DB counts</text><text x="445" y="665" class="small">success · failed · deleted</text>
+  <path d="M620 650 H540" class="edge"/>
+  <rect x="120" y="700" width="190" height="42" rx="8" class="error"/><text x="215" y="727" class="small">On Error: record + propagate bounded run failure</text>
+  <rect x="700" y="785" width="280" height="44" rx="8" class="connector"/><text x="840" y="813" class="text">DB end-of-run reconciliation</text>
+  <polygon points="1080,775 1170,807 1080,839 990,807" class="branch"/><text x="1080" y="810" class="text">Complete?</text>
+  <rect x="1220" y="775" width="250" height="64" rx="8" class="connector"/><text x="1345" y="800" class="text">DB commit watermark</text><text x="1345" y="822" class="small">candidate run start</text>
+  <rect x="1220" y="842" width="250" height="54" rx="8" class="error"/><text x="1345" y="873" class="text">Retain prior watermark</text>
+  <rect x="1530" y="790" width="280" height="44" rx="8" class="node"/><text x="1670" y="818" class="text">Logger: completion / warning</text>
+  <path d="M445 682 V807 H700 M980 807 H990 M1170 807 H1220 M1080 839 V869 H1220 M1470 807 H1530 M1470 869 H1500 V812" class="edge"/>
+
+  <rect x="40" y="865" width="890" height="250" rx="12" class="lane"/>
+  <text x="65" y="900" class="laneTitle">salesforce-record-page-query-process</text>
+  <rect x="75" y="930" width="280" height="70" rx="8" class="connector"/><text x="215" y="956" class="text">Salesforce Query</text><text x="215" y="978" class="small">salesforce-config · approved field inventory</text>
+  <polygon points="445,930 565,965 445,1000 325,965" class="branch" transform="translate(105 0)"/><text x="550" y="960" class="text">More pages?</text><text x="550" y="982" class="small">bounded cursor</text>
+  <rect x="710" y="930" width="185" height="70" rx="8" class="connector"/><text x="802" y="956" class="text">Query More</text><text x="802" y="978" class="small">when supported</text>
+  <rect x="380" y="1035" width="250" height="56" rx="8" class="node"/><text x="505" y="1068" class="text">Return approved page</text>
+  <path d="M355 965 H430 M670 965 H710 M550 1000 V1035 M802 1000 V1035 H630" class="edge"/>
+
+  <rect x="950" y="865" width="910" height="250" rx="12" class="lane"/>
+  <text x="975" y="900" class="laneTitle">salesforce-task-delete-process</text>
+  <rect x="985" y="930" width="260" height="70" rx="8" class="connector"/><text x="1115" y="956" class="text">Salesforce Delete Task</text><text x="1115" y="978" class="small">verified Task Id only</text>
+  <rect x="1300" y="930" width="260" height="70" rx="8" class="connector"/><text x="1430" y="956" class="text">Salesforce Query by Id</text><text x="1430" y="978" class="small">authoritative absence check</text>
+  <polygon points="1660,930 1780,965 1660,1000 1540,965" class="branch"/><text x="1660" y="958" class="text">Absent?</text><text x="1660" y="980" class="small">yes = verified</text>
+  <rect x="1305" y="1035" width="250" height="56" rx="8" class="error"/><text x="1430" y="1068" class="text">No / unknown → failed item</text>
+  <rect x="1585" y="1035" width="190" height="56" rx="8" class="node"/><text x="1680" y="1058" class="text">DB origin marker</text><text x="1680" y="1080" class="small">verified integration deletion</text>
+  <path d="M1245 965 H1300 M1560 965 H1540 M1660 1000 V1035 M1780 965 V1035 H1775" class="edge"/>
+
+  <rect x="40" y="1135" width="1820" height="220" rx="12" class="lane"/>
+  <text x="65" y="1170" class="laneTitle">main-flow — HTTP listener, APIKit router, and registered GET routes</text>
+  <rect x="75" y="1200" width="270" height="68" rx="8" class="connector"/><text x="210" y="1226" class="text">HTTP Listener</text><text x="210" y="1248" class="small">http-listener-config · TLS + OAuth identity</text>
+  <rect x="415" y="1200" width="260" height="68" rx="8" class="connector"/><text x="545" y="1226" class="text">APIKit Router</text><text x="545" y="1248" class="small">archive-api.raml</text>
+  <polygon points="865,1190 1005,1234 865,1278 725,1234" class="branch"/><text x="865" y="1228" class="text">Registered route</text><text x="865" y="1250" class="small">by Id or search</text>
+  <rect x="1110" y="1165" width="365" height="62" rx="8" class="node"/><text x="1292" y="1188" class="text">Flow Reference</text><text x="1292" y="1209" class="small">archive-get-by-id-process</text>
+  <rect x="1110" y="1260" width="365" height="62" rx="8" class="node"/><text x="1292" y="1283" class="text">Flow Reference</text><text x="1292" y="1304" class="small">archive-search-process</text>
+  <rect x="1530" y="1200" width="280" height="68" rx="8" class="node"/><text x="1670" y="1226" class="text">Return HTTP response</text><text x="1670" y="1248" class="small">application/json</text>
+  <path d="M345 1234 H415 M675 1234 H725 M1005 1234 H1050 V1196 H1110 M1005 1234 H1050 V1291 H1110 M1475 1196 H1500 V1234 H1530 M1475 1291 H1500 V1234" class="edge"/>
+
+  <rect x="40" y="1375" width="890" height="300" rx="12" class="lane"/>
+  <text x="65" y="1410" class="laneTitle">archive-get-by-id-process</text>
+  <rect x="70" y="1440" width="240" height="66" rx="8" class="node"/><text x="190" y="1462" class="text">Validate OAuth service + path</text><text x="190" y="1485" class="small">object · Id · task page</text>
+  <rect x="360" y="1440" width="245" height="66" rx="8" class="connector"/><text x="482" y="1465" class="text">DB Select parent</text><text x="482" y="1486" class="small">allowlisted projection</text>
+  <polygon points="730,1435 830,1473 730,1511 630,1473" class="branch"/><text x="730" y="1470" class="text">Found?</text>
+  <rect x="645" y="1550" width="230" height="62" rx="8" class="node"/><text x="760" y="1573" class="text">Transform empty</text><text x="760" y="1594" class="small">200 · No archived record found</text>
+  <rect x="355" y="1550" width="240" height="62" rx="8" class="connector"/><text x="475" y="1573" class="text">DB Select paged Tasks</text><text x="475" y="1594" class="small">direct relationships</text>
+  <rect x="80" y="1550" width="225" height="62" rx="8" class="node"/><text x="192" y="1573" class="text">Transform response</text><text x="192" y="1594" class="small">parent + Task page</text>
+  <path d="M310 1473 H360 M605 1473 H630 M730 1511 V1550 M630 1473 H610 V1550 H595 M355 1581 H305" class="edge"/>
+
+  <rect x="950" y="1375" width="910" height="300" rx="12" class="lane"/>
+  <text x="975" y="1410" class="laneTitle">archive-search-process</text>
+  <rect x="980" y="1440" width="245" height="66" rx="8" class="node"/><text x="1102" y="1462" class="text">Validate OAuth + filters</text><text x="1102" y="1485" class="small">name/date · parent page &lt;= 100</text>
+  <rect x="1275" y="1440" width="245" height="66" rx="8" class="connector"/><text x="1397" y="1465" class="text">DB paged search</text><text x="1397" y="1486" class="small">indexed + deterministic order</text>
+  <polygon points="1650,1435 1755,1473 1650,1511 1545,1473" class="branch"/><text x="1650" y="1470" class="text">Rows?</text>
+  <rect x="1555" y="1550" width="250" height="62" rx="8" class="node"/><text x="1680" y="1573" class="text">Transform empty</text><text x="1680" y="1594" class="small">200 · No archived record found</text>
+  <rect x="1260" y="1550" width="245" height="62" rx="8" class="node"/><text x="1382" y="1573" class="text">Transform parent summaries</text><text x="1382" y="1594" class="small">selection Id for paged Tasks</text>
+  <rect x="980" y="1550" width="235" height="62" rx="8" class="node"/><text x="1097" y="1573" class="text">Return response</text><text x="1097" y="1594" class="small">Tasks fetched after selection</text>
+  <path d="M1225 1473 H1275 M1520 1473 H1545 M1650 1511 V1550 M1545 1473 H1530 V1550 H1505 M1260 1581 H1215" class="edge"/>
+
+  <rect x="40" y="1695" width="1820" height="400" rx="12" class="lane"/>
+  <text x="65" y="1730" class="laneTitle">common-error-handlers — ordered named routes</text>
+  <rect x="75" y="1765" width="240" height="62" rx="8" class="error"/><text x="195" y="1788" class="text">Validation error</text><text x="195" y="1809" class="small">first: normalized 400</text>
+  <rect x="365" y="1765" width="240" height="62" rx="8" class="error"/><text x="485" y="1788" class="text">Auth error</text><text x="485" y="1809" class="small">second: 401 / 403</text>
+  <rect x="655" y="1765" width="260" height="62" rx="8" class="error"/><text x="785" y="1788" class="text">Connector timeout</text><text x="785" y="1809" class="small">third: bounded 503</text>
+  <rect x="965" y="1765" width="270" height="62" rx="8" class="error"/><text x="1100" y="1788" class="text">Permanent connector / DB</text><text x="1100" y="1809" class="small">stable 500 or 503</text>
+  <rect x="1285" y="1765" width="250" height="62" rx="8" class="error"/><text x="1410" y="1788" class="text">Catch-all</text><text x="1410" y="1809" class="small">last: no internal detail</text>
+  <rect x="1585" y="1765" width="225" height="62" rx="8" class="node"/><text x="1697" y="1788" class="text">Transform error</text><text x="1697" y="1809" class="small">correlation + safe category</text>
+  <path d="M315 1796 H365 M605 1796 H655 M915 1796 H965 M1235 1796 H1285 M1535 1796 H1585" class="edge"/>
+  <rect x="75" y="1885" width="350" height="62" rx="8" class="node"/><text x="250" y="1909" class="text">Logger: bounded error context</text><text x="250" y="1930" class="small">no raw payload, SQL, host, secret</text>
+  <rect x="500" y="1885" width="350" height="62" rx="8" class="connector"/><text x="675" y="1909" class="text">DB failed item / run warning</text><text x="675" y="1930" class="small">Scheduler path only</text>
+  <rect x="925" y="1885" width="350" height="62" rx="8" class="node"/><text x="1100" y="1909" class="text">Return normalized error</text><text x="1100" y="1930" class="small">API path only</text>
+  <path d="M1697 1827 V1960 H1275 M250 1885 V1968 H1100 M425 1916 H500 M850 1916 H925" class="edge"/>
+
+  <rect x="40" y="2115" width="890" height="245" rx="12" class="lane"/>
+  <text x="65" y="2150" class="laneTitle">salesforce-deleted-record-page-query-process</text>
+  <rect x="75" y="2180" width="230" height="66" rx="8" class="connector"/><text x="190" y="2205" class="text">Salesforce QueryAll</text><text x="190" y="2227" class="small">compiled delete-discovery form</text>
+  <rect x="355" y="2180" width="230" height="66" rx="8" class="connector"/><text x="470" y="2205" class="text">DB bulk marker lookup</text><text x="470" y="2227" class="small">origin + verified deletion</text>
+  <polygon points="720,2175 830,2213 720,2251 610,2213" class="branch"/><text x="720" y="2206" class="text">Origin known?</text><text x="720" y="2228" class="small">integration / external / conflict</text>
+  <rect x="345" y="2280" width="240" height="56" rx="8" class="node"/><text x="465" y="2313" class="text">Retain active archive Task</text>
+  <rect x="620" y="2280" width="240" height="56" rx="8" class="connector"/><text x="740" y="2313" class="text">Apply SQL soft delete</text>
+  <rect x="75" y="2280" width="230" height="56" rx="8" class="error"/><text x="190" y="2313" class="text">Conflict → failed item</text>
+  <path d="M305 2213 H355 M585 2213 H610 M720 2251 V2265 H190 V2280 M720 2251 V2265 H465 V2280 M720 2251 V2265 H740 V2280" class="edge"/>
+
+  <rect x="950" y="2115" width="910" height="245" rx="12" class="lane"/>
+  <text x="975" y="2150" class="laneTitle">archive-failed-item-replay-main → archive-failed-item-replay-process</text>
+  <rect x="980" y="2180" width="220" height="66" rx="8" class="node"/><text x="1090" y="2205" class="text">Authorized local invoke</text><text x="1090" y="2227" class="small">one failed-item Id</text>
+  <rect x="1250" y="2180" width="230" height="66" rx="8" class="connector"/><text x="1365" y="2205" class="text">DB lock failed item</text><text x="1365" y="2227" class="small">prevent concurrent replay</text>
+  <rect x="1530" y="2180" width="260" height="66" rx="8" class="node"/><text x="1660" y="2205" class="text">Flow Reference</text><text x="1660" y="2227" class="small">normal source/reconcile branch</text>
+  <polygon points="1595,2280 1695,2313 1595,2346 1495,2313" class="branch"/><text x="1595" y="2316" class="text">Verified?</text>
+  <rect x="1180" y="2285" width="260" height="56" rx="8" class="connector"/><text x="1310" y="2317" class="text">DB mark REPLAYED</text>
+  <rect x="980" y="2285" width="160" height="56" rx="8" class="error"/><text x="1060" y="2317" class="text">Retain OPEN</text>
+  <path d="M1200 2213 H1250 M1480 2213 H1530 M1660 2246 V2280 M1495 2313 H1440 M1595 2346 V2348 H1060 V2341" class="edge"/>
+
+  <rect x="75" y="2630" width="1750" height="145" rx="12" fill="#fff" stroke="#94a3b8"/>
+  <text x="100" y="2665" font-family="Arial" font-size="20" font-weight="700" fill="#0f172a">Legend and safety boundaries</text>
+  <rect x="105" y="2690" width="65" height="35" rx="6" class="connector"/><text x="185" y="2713" class="legend">Connector source/operation</text>
+  <rect x="420" y="2690" width="65" height="35" rx="6" class="node"/><text x="500" y="2713" class="legend">Core / EE processor</text>
+  <polygon points="760,2690 790,2707 760,2724 730,2707" class="branch"/><text x="810" y="2713" class="legend">Condition / branch</text>
+  <rect x="1010" y="2690" width="65" height="35" rx="6" class="error"/><text x="1090" y="2713" class="legend">Error / prohibited write path</text>
+  <text x="1400" y="2710" class="legend">Task deletion exists only after SQL</text><text x="1400" y="2733" class="legend">commit + reconciliation + marker.</text>
+</svg>

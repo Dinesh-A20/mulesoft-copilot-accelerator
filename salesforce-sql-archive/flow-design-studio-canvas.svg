@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="2860" viewBox="0 0 1240 2860" role="img" aria-labelledby="title description">
+<title id="title">Contextual archived Tasks: draft Studio-style connector canvas v1.4</title>
+<desc id="description">Draft maintenance design with separate lanes for Salesforce caller logic, the existing Mule event source and request executor, and the proposed contextual Task business flow. Nested For Each and Try scopes expose their child processors. This is not an Anypoint Studio screenshot, import proof, deployment, or runtime evidence.</desc>
+<defs>
+  <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#334155"/></marker>
+  <style>
+    .background{fill:#f8fafc}.lane{fill:#fff;stroke:#64748b;stroke-width:2}.scope{fill:#fff7ed;stroke:#c2410c;stroke-width:2;stroke-dasharray:7 4}.connector{fill:#dbeafe;stroke:#1d4ed8;stroke-width:2}.core{fill:#dcfce7;stroke:#15803d;stroke-width:2}.external{fill:#ede9fe;stroke:#6d28d9;stroke-width:2}.failure{fill:#fee2e2;stroke:#b91c1c;stroke-width:2}.head{font:700 23px Arial,sans-serif;fill:#0f172a}.laneTitle{font:700 19px Arial,sans-serif;fill:#0f172a}.label{font:700 16px Arial,sans-serif;fill:#0f172a}.small{font:14px Arial,sans-serif;fill:#1e293b}.route{font:700 14px Arial,sans-serif;fill:#9a3412}.edge{fill:none;stroke:#334155;stroke-width:2;marker-end:url(#arrow)}.wire{fill:none;stroke:#334155;stroke-width:2}
+  </style>
+</defs>
+<rect class="background" width="1240" height="2860"/>
+<text class="head" x="22" y="34">Contextual archived Tasks v1.4 — Studio-style draft</text>
+<text class="small" x="22" y="59">Blue: external connector. Green: Mule core / EE. Gold dashed: scope. Red: error. Purple: Salesforce application logic.</text>
+<text class="small" x="22" y="80">Draft only. No Studio import, deployment, runtime execution or approval is implied. Old v1.2 canvas is preserved separately.</text>
+
+<rect class="lane" x="16" y="100" width="1208" height="265" rx="8"/>
+<text class="laneTitle" x="30" y="128">Salesforce application boundary — not Mule processors</text>
+<rect class="external" x="32" y="150" width="210" height="76" rx="7"/><text class="label" x="43" y="176">LWC record page</text><text class="small" x="43" y="198">Click; capture Id/type</text><text class="small" x="43" y="216">App-page search retained</text>
+<path class="edge" d="M242 188 H267"/><rect class="external" x="267" y="150" width="207" height="76" rx="7"/><text class="label" x="278" y="176">Apex submit</text><text class="small" x="278" y="198">Validate owner + parent</text><text class="small" x="278" y="216">Publish opaque event</text>
+<path class="edge" d="M474 188 H499"/><rect class="external" x="499" y="150" width="207" height="76" rx="7"/><text class="label" x="510" y="176">Apex status / scan</text><text class="small" x="510" y="198">USER_MODE per batch</text><text class="small" x="510" y="216">Private permission ledger</text>
+<path class="edge" d="M706 188 H731"/><rect class="external" x="731" y="150" width="207" height="76" rx="7"/><text class="label" x="742" y="176">Apex disclosure</text><text class="small" x="742" y="198">Revision + access checks</text><text class="small" x="742" y="216">No hidden counts</text>
+<path class="edge" d="M938 188 H963"/><rect class="external" x="963" y="150" width="232" height="76" rx="7"/><text class="label" x="974" y="176">LWC Task cards</text><text class="small" x="974" y="198">Subject / safe fallback</text><text class="small" x="974" y="216">Advisory / Next / errors</text>
+<text class="small" x="35" y="267">Apex status calls advance protected batch phases. Mule events and protected pieces never expose candidate content to the browser.</text>
+<text class="small" x="35" y="291">Permission and archive-revision changes cause restart when detected. No cross-system atomic snapshot is claimed.</text>
+<text class="small" x="35" y="315">Flow references below name registered flows; other existing operations retain their separate business modules.</text>
+
+<rect class="lane" x="16" y="385" width="1208" height="250" rx="8"/>
+<text class="laneTitle" x="30" y="413">Lane 1 — archive-request-event-main</text>
+<rect class="connector" x="32" y="435" width="245" height="79" rx="7"/><text class="label" x="43" y="461">Salesforce: Replay Channel</text><text class="label" x="43" y="480">Listener</text><text class="small" x="43" y="502">salesforce-config; request event</text>
+<path class="edge" d="M277 474 H307"/><rect class="core" x="307" y="435" width="265" height="79" rx="7"/><text class="label" x="318" y="461">Flow Reference</text><text class="small" x="318" y="483">archive-request-execute-process</text><text class="small" x="318" y="502">existing event dispatch</text>
+<path class="edge" d="M572 474 H602"/><rect class="core" x="602" y="435" width="245" height="79" rx="7"/><text class="label" x="613" y="461">Logger</text><text class="small" x="613" y="483">Log protected archive outcome</text><text class="small" x="613" y="502">allowlisted fields only</text>
+<rect class="failure" x="32" y="539" width="245" height="65" rx="7"/><text class="label" x="43" y="564">On Error Propagate: ANY</text><text class="small" x="43" y="588">existing source handler</text>
+<path class="edge" d="M277 571 H307"/><rect class="failure" x="307" y="539" width="265" height="65" rx="7"/><text class="label" x="318" y="564">Logger</text><text class="small" x="318" y="588">Log unreconciled failure</text>
+
+<rect class="lane" x="16" y="655" width="1208" height="1115" rx="8"/>
+<text class="laneTitle" x="30" y="683">Lane 2 — archive-request-execute-process</text>
+<rect class="core" x="32" y="704" width="220" height="76" rx="7"/><text class="label" x="43" y="730">Transform Message</text><text class="small" x="43" y="752">Validate protected event</text>
+<path class="edge" d="M252 742 H270"/><rect class="core" x="270" y="704" width="214" height="76" rx="7"/><text class="label" x="281" y="730">Set Variable</text><text class="small" x="281" y="752">Preserve requestEvent</text>
+<path class="edge" d="M484 742 H502"/><rect class="connector" x="502" y="704" width="330" height="76" rx="7"/><text class="label" x="513" y="730">Salesforce: Invoke Apex REST</text><text class="small" x="513" y="752">Claim protected request; salesforce-config</text>
+<path class="edge" d="M832 742 H850"/><rect class="core" x="850" y="704" width="300" height="76" rx="7"/><text class="label" x="861" y="730">Set Variable</text><text class="small" x="861" y="752">Preserve requestClaim and fence</text>
+<path class="edge" d="M1000 780 V795 H142 V811"/><rect class="core" x="32" y="811" width="270" height="72" rx="7"/><text class="label" x="43" y="837">Choice: claim state</text><text class="small" x="43" y="860">CLAIMED / duplicate / invalid</text>
+<path class="edge" d="M302 847 H329"/><rect class="core" x="329" y="811" width="284" height="72" rx="7"/><text class="label" x="340" y="837">Choice: claimed operation</text><text class="small" x="340" y="860">Route only the requested operation</text>
+<rect class="core" x="643" y="811" width="247" height="72" rx="7"/><text class="label" x="654" y="837">Set Payload</text><text class="small" x="654" y="860">Duplicate / terminal outcome</text>
+<rect class="failure" x="911" y="811" width="239" height="72" rx="7"/><text class="label" x="922" y="837">Raise Error</text><text class="small" x="922" y="860">Unclaimed / invalid</text>
+<path class="edge" d="M167 811 V803 H767 V811"/><path class="edge" d="M302 860 H315 V805 H1030 V811"/>
+<text class="route" x="35" y="917">Claimed-operation Choice branches — each prepares payload and invokes its own registered flow</text>
+<path class="wire" d="M471 883 V898 H22 V1247"/><path class="edge" d="M22 963 H45"/><path class="edge" d="M22 1034 H45"/><path class="edge" d="M22 1105 H45"/><path class="edge" d="M22 1176 H45"/><path class="edge" d="M22 1247 H45"/>
+<rect class="core" x="45" y="934" width="230" height="59" rx="7"/><text class="label" x="56" y="957">Set Payload: SEARCH</text><text class="small" x="56" y="978">claimed search request</text>
+<path class="edge" d="M275 963 H305"/><rect class="core" x="305" y="934" width="329" height="59" rx="7"/><text class="label" x="316" y="957">Flow Reference</text><text class="small" x="316" y="978">archive-search-process</text>
+<rect class="core" x="45" y="1005" width="230" height="59" rx="7"/><text class="label" x="56" y="1028">Set Payload: GET_BY_ID</text><text class="small" x="56" y="1049">claimed by-Id request</text>
+<path class="edge" d="M275 1034 H305"/><rect class="core" x="305" y="1005" width="329" height="59" rx="7"/><text class="label" x="316" y="1028">Flow Reference</text><text class="small" x="316" y="1049">archive-get-by-id-process</text>
+<rect class="core" x="45" y="1076" width="230" height="59" rx="7"/><text class="label" x="56" y="1099">Set Payload: FRAGMENT</text><text class="small" x="56" y="1120">claimed fragment request</text>
+<path class="edge" d="M275 1105 H305"/><rect class="core" x="305" y="1076" width="329" height="59" rx="7"/><text class="label" x="316" y="1099">Flow Reference</text><text class="small" x="316" y="1120">archive-record-fragment-process</text>
+<rect class="core" x="45" y="1147" width="230" height="59" rx="7"/><text class="label" x="56" y="1170">Set Payload: OPERATOR</text><text class="small" x="56" y="1191">claimed operator command</text>
+<path class="edge" d="M275 1176 H305"/><rect class="core" x="305" y="1147" width="329" height="59" rx="7"/><text class="label" x="316" y="1170">Flow Reference</text><text class="small" x="316" y="1191">archive-operator-request-process</text>
+<rect class="core" x="45" y="1218" width="230" height="59" rx="7"/><text class="label" x="56" y="1241">Set Payload</text><text class="small" x="56" y="1262">CONTEXT_TASKS phase</text>
+<path class="edge" d="M275 1247 H305"/><rect class="core" x="305" y="1218" width="329" height="59" rx="7"/><text class="label" x="316" y="1241">Flow Reference</text><text class="small" x="316" y="1262">archive-contextual-tasks-process</text>
+<rect class="failure" x="674" y="934" width="255" height="59" rx="7"/><text class="label" x="685" y="957">Raise Error</text><text class="small" x="685" y="978">unsupported operation</text>
+<path class="edge" d="M613 847 H655 V963 H674"/>
+<path class="wire" d="M634 963 H650 V1247 H634"/><path class="wire" d="M634 1034 H650 M634 1105 H650 M634 1176 H650"/>
+<path class="edge" d="M650 1247 V1297 H147 V1328"/>
+<text class="route" x="35" y="1310">After successful branch — contextual result remains protected until caller authorization</text>
+<rect class="core" x="32" y="1328" width="230" height="72" rx="7"/><text class="label" x="43" y="1354">Transform Message</text><text class="small" x="43" y="1376">Split protected result pieces</text>
+<path class="edge" d="M262 1364 H282"/><rect class="core" x="282" y="1328" width="215" height="72" rx="7"/><text class="label" x="293" y="1354">Set Variable</text><text class="small" x="293" y="1376">Preserve resultPieces</text>
+<path class="edge" d="M497 1364 H517"/><rect class="scope" x="517" y="1318" width="354" height="106" rx="7"/><text class="route" x="528" y="1339">For Each: protected result pieces</text>
+<rect class="connector" x="533" y="1347" width="320" height="61" rx="7"/><text class="label" x="544" y="1371">Salesforce: Invoke Apex REST</text><text class="small" x="544" y="1392">Store fenced idempotent piece</text>
+<path class="edge" d="M871 1364 H892"/><rect class="connector" x="892" y="1328" width="290" height="72" rx="7"/><text class="label" x="903" y="1354">Salesforce: Invoke Apex REST</text><text class="small" x="903" y="1376">Finalize protected manifest</text>
+<path class="edge" d="M1037 1400 V1420 H150 V1440"/><rect class="core" x="32" y="1440" width="270" height="68" rx="7"/><text class="label" x="43" y="1466">Set Payload</text><text class="small" x="43" y="1488">Safe request outcome</text>
+<text class="route" x="35" y="1542">Named flow error handler, ordered</text>
+<rect class="failure" x="32" y="1560" width="245" height="73" rx="7"/><text class="label" x="43" y="1586">On Error Propagate: ANY</text><text class="small" x="43" y="1608">No raw exception disclosure</text>
+<path class="edge" d="M277 1596 H297"/><rect class="core" x="297" y="1560" width="280" height="73" rx="7"/><text class="label" x="308" y="1586">Choice: current fenced claim?</text><text class="small" x="308" y="1608">yes: record; otherwise propagate</text>
+<path class="edge" d="M577 1596 H597"/><rect class="connector" x="597" y="1560" width="350" height="73" rx="7"/><text class="label" x="608" y="1586">Salesforce: Invoke Apex REST</text><text class="small" x="608" y="1608">Record fenced request failure; propagate</text>
+<text class="small" x="35" y="1683">Contextual staging finalization differs from existing operation finalization: it signals a protected batch, not a user-ready result.</text>
+<text class="small" x="35" y="1707">Connection errors, ambiguous writes, event redelivery and timeout follow the fenced recovery rules in the design.</text>
+
+<rect class="lane" x="16" y="1790" width="1208" height="910" rx="8"/>
+<text class="laneTitle" x="30" y="1818">Lane 3 — archive-contextual-tasks-process (proposed)</text>
+<rect class="core" x="32" y="1838" width="250" height="72" rx="7"/><text class="label" x="43" y="1864">Transform Message</text><text class="small" x="43" y="1886">Validate contextual request</text>
+<path class="edge" d="M282 1874 H302"/><rect class="core" x="302" y="1838" width="232" height="72" rx="7"/><text class="label" x="313" y="1864">Set Variable</text><text class="small" x="313" y="1886">Preserve request + cursor</text>
+<path class="edge" d="M534 1874 H554"/><rect class="core" x="554" y="1838" width="276" height="72" rx="7"/><text class="label" x="565" y="1864">Choice: request phase</text><text class="small" x="565" y="1886">candidate read / revision check</text>
+<rect class="scope" x="32" y="1930" width="1150" height="475" rx="7"/><text class="route" x="46" y="1954">Try: candidate read — one short SQL transaction, revision-first lock</text>
+<path class="edge" d="M692 1910 V1920 H24 V2009 H49"/>
+<rect class="connector" x="49" y="1972" width="250" height="74" rx="7"/><text class="label" x="60" y="1998">DB Select: lock revision</text><text class="small" x="60" y="2020">sql-archive-config</text>
+<path class="edge" d="M299 2009 H319"/><rect class="core" x="319" y="1972" width="244" height="74" rx="7"/><text class="label" x="330" y="1998">Choice: revision valid?</text><text class="small" x="330" y="2020">mismatch: restart error</text>
+<path class="edge" d="M563 2009 H583"/><rect class="connector" x="583" y="1972" width="250" height="74" rx="7"/><text class="label" x="594" y="1998">DB Select: archived parent</text><text class="small" x="594" y="2020">sql-archive-config</text>
+<path class="edge" d="M833 2009 H853"/><rect class="core" x="853" y="1972" width="260" height="74" rx="7"/><text class="label" x="864" y="1998">Choice: parent present?</text><text class="small" x="864" y="2020">absent / present</text>
+<rect class="failure" x="319" y="2076" width="244" height="66" rx="7"/><text class="label" x="330" y="2102">Raise Error</text><text class="small" x="330" y="2124">stale archive revision</text>
+<path class="edge" d="M441 2046 V2076"/>
+<rect class="core" x="853" y="2076" width="260" height="66" rx="7"/><text class="label" x="864" y="2102">Transform Message</text><text class="small" x="864" y="2124">absent-parent marker</text>
+<path class="edge" d="M983 2046 V2076"/>
+<rect class="connector" x="49" y="2171" width="356" height="80" rx="7"/><text class="label" x="60" y="2197">DB Select: bounded Task candidates</text><text class="small" x="60" y="2219">typed archived links; cursor order</text><text class="small" x="60" y="2238">sql-archive-config</text>
+<path class="edge" d="M1113 2009 H1150 V2155 H227 V2171"/><text class="route" x="1023" y="2150">present</text>
+<path class="edge" d="M405 2211 H430"/><rect class="core" x="430" y="2171" width="344" height="80" rx="7"/><text class="label" x="441" y="2197">Transform Message</text><text class="small" x="441" y="2219">protected candidates + scan position</text><text class="small" x="441" y="2238">no browser response</text>
+<text class="small" x="49" y="2311">Try commits / releases SQL lock before Salesforce piece writes. Failure propagates to the caller's ordered handler.</text>
+<text class="small" x="49" y="2334">All relevant archive writers and the relationship backfill must follow the same revision-first transaction protocol.</text>
+<text class="route" x="35" y="2440">Revision-check phase — same registered flow, alternative Choice branch</text>
+<rect class="connector" x="49" y="2457" width="340" height="75" rx="7"/><text class="label" x="60" y="2483">DB Select: current revision</text><text class="small" x="60" y="2505">sql-archive-config; bound request</text>
+<path class="edge" d="M830 1874 H1200 V2438 H219 V2457"/>
+<path class="edge" d="M389 2494 H414"/><rect class="core" x="414" y="2457" width="260" height="75" rx="7"/><text class="label" x="425" y="2483">Choice: revision matches?</text><text class="small" x="425" y="2505">match / changed</text>
+<path class="edge" d="M674 2494 H699"/><rect class="core" x="699" y="2457" width="225" height="75" rx="7"/><text class="label" x="710" y="2483">Transform Message</text><text class="small" x="710" y="2505">matching revision ack</text>
+<rect class="failure" x="949" y="2457" width="205" height="75" rx="7"/><text class="label" x="960" y="2483">Raise Error</text><text class="small" x="960" y="2505">restart required</text>
+<path class="edge" d="M544 2532 V2550 H1051 V2532"/>
+<text class="small" x="35" y="2600">Input: protected request (application/java). Output: bounded protected candidate manifest or revision acknowledgement.</text>
+<text class="small" x="35" y="2624">No SQL archive mutation occurs during retrieval. Existing search, by-Id, fragment and operator flows are not expanded here.</text>
+</svg>

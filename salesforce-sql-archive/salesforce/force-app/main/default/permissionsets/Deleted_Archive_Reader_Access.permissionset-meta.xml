@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
+  <description>Separate permission for verified deleted-parent archives.</description>
+  <hasActivationRequired>false</hasActivationRequired>
+  <label>Deleted Archive Reader Access</label>
+  <customPermissions><enabled>true</enabled><name>Deleted_Archive_Reader</name></customPermissions>
+</PermissionSet>

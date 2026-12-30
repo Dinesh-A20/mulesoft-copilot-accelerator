@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:db="http://www.mulesoft.org/schema/mule/db"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd">
+  <db:config name="sql-archive-config" doc:name="Microsoft SQL archive connection">
+    <db:mssql-connection host="${sql.host}" port="${sql.port}"
+      user="${sql.secure.archive.username}" password="${sql.secure.archive.password}"
+      databaseName="${sql.database}">
+      <reconnection>
+        <reconnect frequency="${sql.reconnect.frequencyMs}" count="${sql.reconnect.maxAttempts}" blocking="false"/>
+      </reconnection>
+      <db:connection-properties>
+        <db:connection-property key="encrypt" value="true"/>
+        <db:connection-property key="trustServerCertificate" value="${sql.trustServerCertificate}"/>
+        <db:connection-property key="hostNameInCertificate" value="${sql.hostname-in-certificate}"/>
+        <db:connection-property key="loginTimeout" value="${sql.loginTimeoutSeconds}"/>
+        <db:connection-property key="socketTimeout" value="${sql.socketTimeoutMs}"/>
+      </db:connection-properties>
+    </db:mssql-connection>
+  </db:config>
+</mule>

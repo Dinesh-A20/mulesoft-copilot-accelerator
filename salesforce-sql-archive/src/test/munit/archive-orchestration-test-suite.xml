@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+ xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+ xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+ xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+ xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+ http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="archive-orchestration-test-suite"/>
+  <munit:before-test name="mock-archive-external-boundaries">
+    <munit-tools:mock-when processor="salesforce:get-server-timestamp">
+      <munit-tools:then-return><munit-tools:variables><munit-tools:variable key="salesforceServerTimestamp" value="#[|2026-01-02T12:00:00Z|]"/></munit-tools:variables></munit-tools:then-return>
+    </munit-tools:mock-when>
+    <munit-tools:mock-when processor="db:insert"><munit-tools:then-return><munit-tools:payload value="#[{}]"/></munit-tools:then-return></munit-tools:mock-when>
+    <munit-tools:mock-when processor="db:update"><munit-tools:then-return><munit-tools:payload value="#[{affectedRows: 1}]"/></munit-tools:then-return></munit-tools:mock-when>
+    <munit-tools:mock-when processor="db:stored-procedure"><munit-tools:then-return><munit-tools:payload value="#[{}]"/></munit-tools:then-return></munit-tools:mock-when>
+    <munit-tools:mock-when processor="db:select">
+      <munit-tools:with-attributes>
+        <munit-tools:with-attribute attributeName="doc:name" whereValue="Read committed synchronization watermark"/>
+      </munit-tools:with-attributes>
+      <munit-tools:then-return><munit-tools:variables><munit-tools:variable key="syncState" value="#[[{committed_watermark: |2026-01-01T00:00:00Z|, active_run_id: vars.runId}]]"/></munit-tools:variables></munit-tools:then-return>
+    </munit-tools:mock-when>
+    <munit-tools:mock-when processor="db:select">
+      <munit-tools:with-attributes>
+        <munit-tools:with-attribute attributeName="doc:name" whereValue="Verify archived record and parent relationship"/>
+      </munit-tools:with-attributes>
+      <munit-tools:then-return><munit-tools:variables><munit-tools:variable key="verificationRows" value="#[[{object_type: vars.archiveRecord.objectType, salesforce_id: vars.archiveRecord.salesforceId}]]"/></munit-tools:variables></munit-tools:then-return>
+    </munit-tools:mock-when>
+    <munit-tools:mock-when processor="db:select">
+      <munit-tools:with-attributes>
+        <munit-tools:with-attribute attributeName="doc:name" whereValue="Read integration Task deletion marker"/>
+      </munit-tools:with-attributes>
+      <munit-tools:then-return><munit-tools:variables><munit-tools:variable key="deletionMarkerRows" value="#[[]]"/></munit-tools:variables></munit-tools:then-return>
+    </munit-tools:mock-when>
+    <munit-tools:mock-when processor="db:select">
+      <munit-tools:with-attributes>
+        <munit-tools:with-attribute attributeName="doc:name" whereValue="Reconcile archive run identities and failures"/>
+      </munit-tools:with-attributes>
+      <munit-tools:then-return><munit-tools:variables><munit-tools:variable key="failedItems" value="#[[{failed_count: 0, unresolved_count: 0, reconciled_count: 3, expected_count: 3}]]"/></munit-tools:variables></munit-tools:then-return>
+    </munit-tools:mock-when>
+    <munit-tools:mock-when processor="salesforce:query">
+      <munit-tools:with-attributes>
+        <munit-tools:with-attribute attributeName="doc:name" whereValue="Query exportable Salesforce archive records"/>
+      </munit-tools:with-attributes>
+      <munit-tools:then-return><munit-tools:payload value="#[[
+        if (vars.objectType == 'Account') {
+          Id: '001000000000001AAA', Name: 'Synthetic Account', LastModifiedDate: |2026-01-02T12:00:00Z|
+        }
+        else if (vars.objectType == 'Opportunity') {
+          Id: '006000000000001AAA', Name: 'Synthetic Opportunity', LastModifiedDate: |2026-01-02T12:00:00Z|
+        }
+        else {
+          Id: '00T000000000001AAA', Subject: 'Synthetic Task', LastModifiedDate: |2026-01-02T12:00:00Z|,
+          What: {Type: 'Opportunity', Name: 'Synthetic Opportunity'}, WhatId: '006000000000001AAA'
+        }
+      ]]"/></munit-tools:then-return>
+    </munit-tools:mock-when>
+    <munit-tools:mock-when processor="salesforce:query">
+      <munit-tools:with-attributes>
+        <munit-tools:with-attribute attributeName="doc:name" whereValue="Count complete active Salesforce window"/>
+      </munit-tools:with-attributes>
+      <munit-tools:then-return><munit-tools:variables><munit-tools:variable key="activeWindowCount" value="#[[{expr0: 1}]]"/></munit-tools:variables></munit-tools:then-return>
+    </munit-tools:mock-when>
+    <munit-tools:mock-when processor="salesforce:get-deleted">
+      <munit-tools:then-return><munit-tools:payload value="#[{deletedRecords: []}]"/></munit-tools:then-return>
+    </munit-tools:mock-when>
+    <munit-tools:mock-when processor="salesforce:delete">
+      <munit-tools:then-return><munit-tools:payload value="#[{successful: true}]"/></munit-tools:then-return>
+    </munit-tools:mock-when>
+    <munit-tools:mock-when processor="salesforce:query">
+      <munit-tools:with-attributes>
+        <munit-tools:with-attribute attributeName="doc:name" whereValue="Verify Salesforce Task absence"/>
+      </munit-tools:with-attributes>
+      <munit-tools:then-return><munit-tools:variables><munit-tools:variable key="sourceTaskVerification" value="#[[]]"/></munit-tools:variables></munit-tools:then-return>
+    </munit-tools:mock-when>
+  </munit:before-test>
+  <munit:test name="archive-sync-keeps-watermark-safe-when-task-delete-is-disabled-ac-01-ac-05">
+    <munit:behavior>
+      <munit-tools:spy processor="salesforce:query">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="Count complete active Salesforce window"/>
+        </munit-tools:with-attributes>
+        <munit-tools:before-call>
+          <munit-tools:assert-equals actual="#[vars.salesforceCountQuery startsWith 'SELECT COUNT(Id) FROM ']" expected="#[true]"/>
+        </munit-tools:before-call>
+      </munit-tools:spy>
+    </munit:behavior>
+    <munit:execution>
+      <set-variable doc:name="Set approved test field inventory" variableName="salesforceFieldInventory" value="#[{
+        Account: 'Id,Name,LastModifiedDate,IsDeleted',
+        Opportunity: 'Id,Name,LastModifiedDate,IsDeleted',
+        Task: 'Id,Subject,WhatId,LastModifiedDate,IsDeleted'
+      }]"/>
+      <set-payload value="#[{}]"/>
+      <flow-ref doc:name="Exercise scheduler entry and real synchronization modules" name="archive-sync-scheduler-main"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.status]" expected="#['SUCCESS']"/>
+      <munit-tools:assert-equals actual="#[payload.failedCount]" expected="#[0]"/>
+      <munit-tools:assert-equals actual="#[vars.runStartSqlUtc]" expected="#[|2026-01-02T12:00:00|]"/>
+      <munit-tools:verify-call processor="salesforce:delete" times="0"/>
+      <munit-tools:verify-call processor="db:stored-procedure" atLeast="1"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="archive-mapping-normalizes-sql-timestamps-to-utc-fr-10">
+    <munit:execution>
+      <set-payload value="#[{
+        objectType: 'Account',
+        Id: '001000000000001AAA',
+        CreatedDate: null,
+        LastModifiedDate: |2026-01-02T17:30:00+05:30|
+      }]"/>
+      <ee:transform doc:name="Map SQL archive record">
+        <ee:message><ee:set-payload resource="dwl/salesforce-to-archive-record.dwl"/></ee:message>
+      </ee:transform>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.createdUtc]" expected="#[null]"/>
+      <munit-tools:assert-equals actual="#[payload.lastModifiedUtc is LocalDateTime]" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[payload.lastModifiedUtc]" expected="#[|2026-01-02T12:00:00|]"/>
+      <munit-tools:assert-equals actual="#[payload.systemModstampUtc]" expected="#[|2026-01-02T12:00:00|]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="task-delete-unsafe-precondition-is-rejected-ac-05" expectedErrorType="ARCHIVE:UNSAFE_TASK_DELETE">
+    <munit:execution>
+      <set-payload value="#[{objectType: 'Task', reconciled: false}]"/>
+      <flow-ref doc:name="Exercise Task delete safety guard" name="salesforce-task-delete-process"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="failed-item-replay-requires-identity-ac-08" expectedErrorType="ARCHIVE:INVALID_REPLAY">
+    <munit:execution>
+      <set-payload value="#[{}]"/>
+      <flow-ref doc:name="Exercise failed item replay validation" name="archive-failed-item-replay-process"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="operator-command-requires-current-direct-authority-con-07" expectedErrorType="ARCHIVE:OPERATOR_FORBIDDEN">
+    <munit:behavior>
+      <munit-tools:mock-when processor="salesforce:invoke-apex-rest-method">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Verify current operator assignment"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:variables><munit-tools:variable key="operatorAuthorization" value="#[{authorized: false}]"/></munit-tools:variables></munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <munit:set-event><munit:payload value="#[{
+        actorId: '005000000000001AAA',
+        commandReference: 'operator-command-1',
+        commandKind: 'MANUAL_ARCHIVE',
+        commandExpiresUtc: |2099-01-01T00:00:00Z|
+      }]"/></munit:set-event>
+      <flow-ref doc:name="Exercise revoked operator guard" name="archive-operator-request-process"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="authorized-operator-command-admits-one-durable-job-fr-05">
+    <munit:behavior>
+      <munit-tools:mock-when processor="salesforce:invoke-apex-rest-method">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Verify current operator assignment"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:variables><munit-tools:variable key="operatorAuthorization" value="#[{authorized: true}]"/></munit-tools:variables></munit-tools:then-return>
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="db:stored-procedure">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Admit one durable operator job"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:variables><munit-tools:variable key="admittedOperatorJob" value="#[[{state: 'ADMITTED'}]]"/></munit-tools:variables></munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <munit:set-event><munit:payload value="#[{
+        actorId: '005000000000001AAA',
+        commandReference: 'operator-command-2',
+        commandKind: 'MANUAL_ARCHIVE',
+        commandExpiresUtc: |2099-01-01T05:30:00+05:30|
+      }]"/></munit:set-event>
+      <flow-ref doc:name="Exercise durable operator admission" name="archive-operator-request-process"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.status]" expected="#['ACCEPTED']"/>
+      <munit-tools:assert-equals actual="#[payload.jobState]" expected="#['ADMITTED']"/>
+      <munit-tools:assert-equals actual="#[vars.operatorJobParameters.commandExpiresUtc is LocalDateTime]" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[vars.operatorJobParameters.commandExpiresUtc]" expected="#[|2099-01-01T00:00:00|]"/>
+    </munit:validation>
+  </munit:test>
+</mule>

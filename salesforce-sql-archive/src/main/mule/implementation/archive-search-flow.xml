@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+ xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:db="http://www.mulesoft.org/schema/mule/db"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+ http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd">
+  <flow name="archive-search-process" doc:description="FR-21 AC-10 AC-11">
+    <ee:transform doc:name="Validate and bound search request"><ee:message><ee:set-payload resource="dwl/validate-search-request.dwl"/></ee:message></ee:transform>
+    <set-variable doc:name="Preserve validated search request" variableName="request" value="#[payload]"/>
+    <ee:transform doc:name="Bind search continuation criteria">
+      <ee:variables>
+        <ee:set-variable variableName="cursorBindingJson"><![CDATA[%dw 2.0
+output application/java
+---
+write({
+  ownerId: vars.requestClaim.ownerId default "MUNIT",
+  operation: "SEARCH",
+  objectTypes: vars.request.objectTypes,
+  name: vars.request.name,
+  modifiedFrom: vars.request.modifiedFrom,
+  modifiedTo: vars.request.modifiedTo,
+  createdFrom: vars.request.createdFrom,
+  createdTo: vars.request.createdTo,
+  pageSize: vars.request.pageSize
+}, "application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <try doc:name="Read atomic archive search snapshot" transactionalAction="ALWAYS_BEGIN">
+      <db:select doc:name="Read current archive snapshot revision" config-ref="sql-archive-config"
+        target="archiveSnapshotRows" transactionalAction="ALWAYS_JOIN">
+        <db:sql>SELECT current_revision FROM dbo.archive_revision_state WITH (UPDLOCK,HOLDLOCK) WHERE state_key='ARCHIVE'</db:sql>
+      </db:select>
+      <choice doc:name="Reject changed archive continuation">
+        <when expression="#[vars.request.archiveRevision != null and vars.archiveSnapshotRows[0].current_revision != vars.request.archiveRevision]">
+          <raise-error doc:name="Reject stale archive search snapshot" type="ARCHIVE:SNAPSHOT_CHANGED"
+            description="Restart the search because the archive changed since the continuation was issued"/>
+        </when>
+      </choice>
+      <db:select doc:name="Read opaque search continuation" config-ref="sql-archive-config"
+        target="searchCursorRows" transactionalAction="ALWAYS_JOIN">
+        <db:sql>SELECT cursor_name,cursor_id,archive_revision
+FROM dbo.archive_cursor
+WHERE cursor_token=:cursorToken AND cursor_kind='SEARCH'
+  AND binding_json=:bindingJson AND expires_utc &gt; SYSUTCDATETIME()</db:sql>
+        <db:input-parameters><![CDATA[#[{cursorToken: vars.request.cursorToken, bindingJson: vars.cursorBindingJson}]]]></db:input-parameters>
+      </db:select>
+      <choice doc:name="Validate opaque search continuation">
+        <when expression="#[vars.request.cursorToken != null and (isEmpty(vars.searchCursorRows) or vars.searchCursorRows[0].archive_revision != vars.archiveSnapshotRows[0].current_revision or (vars.request.archiveRevision != null and vars.request.archiveRevision != vars.searchCursorRows[0].archive_revision))]">
+          <raise-error doc:name="Reject invalid search cursor" type="ARCHIVE:INVALID_CURSOR"
+            description="The opaque search continuation expired or no longer belongs to this snapshot"/>
+        </when>
+      </choice>
+      <db:select doc:name="Select paged archived records" config-ref="sql-archive-config" target="archiveRows"
+        transactionalAction="ALWAYS_JOIN">
+      <db:sql>SELECT salesforce_id, object_type, name, created_utc, last_modified_utc, is_soft_deleted,
+absence_attestation_scope, absence_attestation_utc,
+archive_revision,
+COUNT(*) OVER() AS total_count
+FROM dbo.archive_record
+WHERE (:includeBoth = 1 AND object_type IN ('Account','Opportunity') OR :includeBoth = 0 AND object_type = :objectType)
+  AND (:name IS NULL OR name LIKE :namePattern)
+  AND (:modifiedFrom IS NULL OR last_modified_utc &gt;= :modifiedFrom)
+  AND (:modifiedTo IS NULL OR last_modified_utc &lt;= :modifiedTo)
+  AND (:createdFrom IS NULL OR created_utc &gt;= :createdFrom)
+  AND (:createdTo IS NULL OR created_utc &lt;= :createdTo)
+  AND (:cursorId IS NULL OR name &gt; :cursorName OR (name = :cursorName AND salesforce_id &gt; :cursorId))
+  AND (:archiveRevision IS NULL OR archive_revision &lt;= :archiveRevision)
+ORDER BY name, salesforce_id
+OFFSET 0 ROWS FETCH NEXT :pageSize ROWS ONLY</db:sql>
+      <db:input-parameters><![CDATA[#[{
+objectType: vars.request.objectTypes[0],
+includeBoth: if ((vars.request.objectTypes contains "Account") and (vars.request.objectTypes contains "Opportunity")) 1 else 0,
+name: vars.request.name,
+namePattern: if (isEmpty(vars.request.name)) null else "%" ++ vars.request.name ++ "%",
+modifiedFrom: vars.request.modifiedFrom,
+modifiedTo: vars.request.modifiedTo,
+createdFrom: vars.request.createdFrom,
+createdTo: vars.request.createdTo,
+cursorName: vars.searchCursorRows[0].cursor_name default null,
+cursorId: vars.searchCursorRows[0].cursor_id default null,
+archiveRevision: vars.request.archiveRevision,
+pageSize: vars.request.pageSize + 1
+}]]]></db:input-parameters>
+      </db:select>
+      <choice doc:name="Create next opaque search continuation">
+        <when expression="#[sizeOf(vars.archiveRows default []) > vars.request.pageSize]">
+          <set-variable doc:name="Create search cursor token" variableName="nextCursorToken" value="#[uuid()]"/>
+          <db:insert doc:name="Persist opaque search continuation" config-ref="sql-archive-config"
+            transactionalAction="ALWAYS_JOIN">
+            <db:sql>INSERT INTO dbo.archive_cursor
+(cursor_token,cursor_kind,cursor_name,cursor_id,archive_revision,binding_json,expires_utc)
+VALUES (:cursorToken,'SEARCH',:cursorName,:cursorId,:archiveRevision,:bindingJson,DATEADD(MINUTE,15,SYSUTCDATETIME()))</db:sql>
+            <db:input-parameters><![CDATA[#[{
+              cursorToken: vars.nextCursorToken,
+              cursorName: vars.archiveRows[vars.request.pageSize - 1].name,
+              cursorId: vars.archiveRows[vars.request.pageSize - 1].salesforce_id,
+              archiveRevision: vars.archiveSnapshotRows[0].current_revision,
+              bindingJson: vars.cursorBindingJson
+            }]]]></db:input-parameters>
+          </db:insert>
+        </when>
+      </choice>
+    </try>
+    <ee:transform doc:name="Map deterministic parent search page"><ee:message><ee:set-payload><![CDATA[%dw 2.0
+import * from dw::core::Arrays
+output application/java
+var sourceRows = vars.archiveRows default []
+var rows = sourceRows take vars.request.pageSize
+var last = rows[-1] default {}
+var total = if (isEmpty(sourceRows)) 0 else (sourceRows[0].total_count as Number)
+---
+{
+  items: rows map ((row) -> {
+    id: row.salesforce_id,
+    objectType: row.object_type,
+    name: row.name,
+    createdDate: row.created_utc,
+    lastModifiedDate: row.last_modified_utc,
+    isSoftDeleted: row.is_soft_deleted,
+    archiveRevision: row.archive_revision,
+    absenceAttestation: if (row.absence_attestation_scope == null) null else {
+      scope: row.absence_attestation_scope,
+      attestedAt: row.absence_attestation_utc
+    }
+  }),
+  continuation: if (sizeOf(sourceRows) > vars.request.pageSize) {
+    cursorToken: vars.nextCursorToken,
+    archiveRevision: vars.archiveSnapshotRows[0].current_revision,
+    hasMore: true
+  } else null,
+  page: {
+    pageSize: vars.request.pageSize,
+    total: total,
+    hasMore: sizeOf(sourceRows) > vars.request.pageSize
+  }
+}]]></ee:set-payload></ee:message></ee:transform>
+    <ee:transform doc:name="Build allowed search response"><ee:message><ee:set-payload resource="dwl/archive-to-api-response.dwl"/></ee:message></ee:transform>
+  </flow>
+</mule>

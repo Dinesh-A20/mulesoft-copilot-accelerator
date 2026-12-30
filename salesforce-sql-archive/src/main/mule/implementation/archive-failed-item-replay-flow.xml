@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+ xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:db="http://www.mulesoft.org/schema/mule/db"
+ xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+ http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd
+ http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd">
+  <flow name="archive-failed-item-replay-process" doc:description="ERR-04 ERR-05 AC-08">
+    <choice doc:name="Require failed item and operator identity">
+      <when expression="#[!isEmpty(payload.failedItemId) and !isEmpty(payload.commandReference) and !isEmpty(payload.actorId)]">
+        <set-variable doc:name="Preserve replay command" variableName="replayCommand" value="#[payload]"/>
+        <db:stored-procedure doc:name="Lock one failed item for replay" config-ref="sql-archive-config">
+          <db:sql>{ call dbo.lock_failed_item_for_replay(:failedItemId,:commandReference) }</db:sql>
+          <db:input-parameters><![CDATA[#[{failedItemId: vars.replayCommand.failedItemId, commandReference: vars.replayCommand.commandReference}]]]></db:input-parameters>
+        </db:stored-procedure>
+        <db:select doc:name="Read locked failed item" config-ref="sql-archive-config" target="lockedItems">
+          <db:sql>SELECT failed_item_id,run_id,object_type,salesforce_id,operation,retry_count
+FROM dbo.archive_failed_item
+WHERE failed_item_id=:failedItemId AND locked_by=:commandReference AND replay_state='IN_PROGRESS'</db:sql>
+          <db:input-parameters><![CDATA[#[{failedItemId: vars.replayCommand.failedItemId, commandReference: vars.replayCommand.commandReference}]]]></db:input-parameters>
+        </db:select>
+        <choice doc:name="Verify replay lock was acquired">
+          <when expression="#[isEmpty(vars.lockedItems)]">
+            <raise-error doc:name="Reject unavailable failed item" type="ARCHIVE:REPLAY_NOT_AVAILABLE" description="Failed item is missing, locked, or not eligible"/>
+          </when>
+        </choice>
+        <set-variable doc:name="Preserve locked failed item" variableName="lockedItem" value="#[vars.lockedItems[0]]"/>
+        <salesforce:query-all doc:name="Re-read authoritative Salesforce record for replay" config-ref="salesforce-config"
+          readTimeout="${salesforce.requestTimeoutMs}" readTimeoutUnit="MILLISECONDS" target="replaySourceRows">
+          <salesforce:salesforce-query><![CDATA[#[%dw 2.0
+import fail from dw::Runtime
+output application/java
+var configuredFields =
+  if (vars.lockedItem.object_type == 'Account') p('salesforce.fields.account')
+  else if (vars.lockedItem.object_type == 'Opportunity') p('salesforce.fields.opportunity')
+  else p('salesforce.fields.task')
+var relationship = if (vars.lockedItem.object_type == 'Task') ", What.Type" else ""
+---
+if (isEmpty(configuredFields) or configuredFields startsWith "\${")
+  fail("Approved Salesforce field inventory is required before replay")
+else "SELECT " ++ configuredFields ++ relationship ++ " FROM " ++ vars.lockedItem.object_type ++
+  " WHERE Id = '" ++ vars.lockedItem.salesforce_id ++ "' ALL ROWS"]]]></salesforce:salesforce-query>
+        </salesforce:query-all>
+        <salesforce:query doc:name="Verify active Task absence during replay" config-ref="salesforce-config"
+          readTimeout="${salesforce.requestTimeoutMs}" readTimeoutUnit="MILLISECONDS" target="activeReplayTaskRows">
+          <salesforce:salesforce-query><![CDATA[#['SELECT Id FROM Task WHERE Id = \'' ++ vars.lockedItem.salesforce_id ++ '\'']]]></salesforce:salesforce-query>
+        </salesforce:query>
+        <choice doc:name="Classify authoritative replay state">
+          <when expression="#[vars.lockedItem.operation == 'TASK_DELETE' and isEmpty(vars.activeReplayTaskRows)]">
+            <db:stored-procedure doc:name="Persist previously completed Task deletion marker" config-ref="sql-archive-config">
+              <db:sql>{ call dbo.verify_task_delete(:salesforce_id, :run_id, :parent_object_type, :parent_salesforce_id, :source_absence_verified) }</db:sql>
+              <db:input-parameters><![CDATA[#[{
+                salesforce_id: vars.lockedItem.salesforce_id,
+                run_id: vars.lockedItem.run_id,
+                parent_object_type: vars.replaySourceRows[0].What.Type default null,
+                parent_salesforce_id: vars.replaySourceRows[0].WhatId default null,
+                source_absence_verified: 1
+              }]]]></db:input-parameters>
+            </db:stored-procedure>
+          </when>
+          <when expression="#[isEmpty(vars.replaySourceRows)]">
+            <raise-error doc:name="Require complete absence reconciliation" type="ARCHIVE:SOURCE_STATE_UNVERIFIED"
+              description="A single missing QueryAll result cannot prove deletion or authorize a soft-delete"/>
+          </when>
+          <otherwise>
+            <ee:transform doc:name="Normalize replay source record"><ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+(vars.replaySourceRows[0] ++ {objectType: vars.lockedItem.object_type})]]></ee:set-payload></ee:message></ee:transform>
+            <ee:transform doc:name="Map replay source to archive record"><ee:message><ee:set-payload resource="dwl/salesforce-to-archive-record.dwl"/></ee:message></ee:transform>
+            <set-variable doc:name="Preserve replay archive record" variableName="replayArchiveRecord" value="#[payload]"/>
+            <db:stored-procedure doc:name="Idempotently upsert replayed archive record" config-ref="sql-archive-config">
+              <db:sql>{ call dbo.upsert_archive_record(:objectType,:salesforceId,:name,:createdUtc,:lastModifiedUtc,:systemModstampUtc,:parentObjectType,:parentSalesforceId,:payloadJson,:isSoftDeleted,:runId) }</db:sql>
+              <db:input-parameters><![CDATA[#[{
+objectType: vars.replayArchiveRecord.objectType,
+salesforceId: vars.replayArchiveRecord.salesforceId,
+name: vars.replayArchiveRecord.name,
+createdUtc: vars.replayArchiveRecord.createdUtc,
+lastModifiedUtc: vars.replayArchiveRecord.lastModifiedUtc,
+systemModstampUtc: vars.replayArchiveRecord.systemModstampUtc,
+parentObjectType: vars.replayArchiveRecord.parentObjectType,
+parentSalesforceId: vars.replayArchiveRecord.parentSalesforceId,
+payloadJson: vars.replayArchiveRecord.payloadJson,
+isSoftDeleted: vars.replayArchiveRecord.isSoftDeleted,
+runId: vars.runId default uuid()
+}]]]></db:input-parameters>
+            </db:stored-procedure>
+            <choice doc:name="Replay safe verified Task deletion">
+              <when expression="#[vars.lockedItem.operation == 'TASK_DELETE']">
+                <raise-error doc:name="Reject ambiguous Task delete replay" type="ARCHIVE:TASK_DELETE_STATE_UNVERIFIED" description="Task is active and prior deletion outcome was not reconciled"/>
+              </when>
+            </choice>
+          </otherwise>
+        </choice>
+        <db:update doc:name="Mark replay complete" config-ref="sql-archive-config">
+          <db:sql>UPDATE dbo.archive_failed_item
+SET replay_state='REPLAYED',locked_by=NULL,locked_utc=NULL,updated_utc=SYSUTCDATETIME()
+WHERE failed_item_id=:failedItemId AND locked_by=:commandReference AND replay_state='IN_PROGRESS'</db:sql>
+          <db:input-parameters><![CDATA[#[{failedItemId: vars.replayCommand.failedItemId, commandReference: vars.replayCommand.commandReference}]]]></db:input-parameters>
+        </db:update>
+        <set-payload doc:name="Return completed replay result" value="#[{status: 'REPLAYED', failedItemId: vars.replayCommand.failedItemId}]"/>
+      </when>
+      <otherwise><raise-error doc:name="Reject replay without identity" type="ARCHIVE:INVALID_REPLAY" description="failedItemId, commandReference, and actorId are required"/></otherwise>
+    </choice>
+  </flow>
+</mule>

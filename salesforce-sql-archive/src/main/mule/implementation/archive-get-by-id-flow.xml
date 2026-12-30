@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+ xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:db="http://www.mulesoft.org/schema/mule/db"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+ http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd">
+  <flow name="archive-get-by-id-process" doc:description="FR-20 AC-09 AC-11">
+    <ee:transform doc:name="Validate and bound by id request"><ee:message><ee:set-payload resource="dwl/validate-by-id-request.dwl"/></ee:message></ee:transform>
+    <set-variable doc:name="Preserve validated archive request" variableName="request" value="#[payload]"/>
+    <ee:transform doc:name="Bind Task continuation criteria">
+      <ee:variables>
+        <ee:set-variable variableName="cursorBindingJson"><![CDATA[%dw 2.0
+output application/java
+---
+write({
+  ownerId: vars.requestClaim.ownerId default "MUNIT",
+  operation: "GET_BY_ID",
+  objectType: vars.request.objectType,
+  salesforceId: vars.request.salesforceId,
+  taskPageSize: vars.request.taskPageSize
+}, "application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <try doc:name="Read atomic archive detail snapshot" transactionalAction="ALWAYS_BEGIN">
+    <db:select doc:name="Read current archive snapshot revision" config-ref="sql-archive-config"
+      target="archiveSnapshotRows" transactionalAction="ALWAYS_JOIN">
+      <db:sql>SELECT current_revision FROM dbo.archive_revision_state WITH (UPDLOCK,HOLDLOCK) WHERE state_key='ARCHIVE'</db:sql>
+    </db:select>
+    <choice doc:name="Reject changed archive Task continuation">
+      <when expression="#[vars.request.archiveRevision != null and vars.archiveSnapshotRows[0].current_revision != vars.request.archiveRevision]">
+        <raise-error doc:name="Reject stale archive detail snapshot" type="ARCHIVE:SNAPSHOT_CHANGED"
+          description="Restart the by-id request because the archive changed during paging"/>
+      </when>
+    </choice>
+    <db:select doc:name="Read opaque Task continuation" config-ref="sql-archive-config"
+      target="taskCursorRows" transactionalAction="ALWAYS_JOIN">
+      <db:sql>SELECT cursor_date,cursor_id,archive_revision
+FROM dbo.archive_cursor
+WHERE cursor_token=:cursorToken AND cursor_kind='TASK'
+  AND binding_json=:bindingJson AND expires_utc &gt; SYSUTCDATETIME()</db:sql>
+      <db:input-parameters><![CDATA[#[{cursorToken: vars.request.taskCursorToken, bindingJson: vars.cursorBindingJson}]]]></db:input-parameters>
+    </db:select>
+    <choice doc:name="Validate opaque Task continuation">
+      <when expression="#[vars.request.taskCursorToken != null and (isEmpty(vars.taskCursorRows) or vars.taskCursorRows[0].archive_revision != vars.archiveSnapshotRows[0].current_revision or (vars.request.archiveRevision != null and vars.request.archiveRevision != vars.taskCursorRows[0].archive_revision))]">
+        <raise-error doc:name="Reject invalid Task cursor" type="ARCHIVE:INVALID_CURSOR"
+          description="The opaque Task continuation expired or no longer belongs to this snapshot"/>
+      </when>
+    </choice>
+    <db:select doc:name="Select archived parent" config-ref="sql-archive-config" target="parentRows"
+      transactionalAction="ALWAYS_JOIN">
+      <db:sql>SELECT salesforce_id, object_type, name, created_utc, last_modified_utc, is_soft_deleted, archive_revision,
+absence_attestation_scope, absence_attestation_utc
+FROM dbo.archive_record
+WHERE object_type = :objectType AND salesforce_id = :salesforceId</db:sql>
+      <db:input-parameters><![CDATA[#[{objectType: vars.request.objectType, salesforceId: vars.request.salesforceId}]]]></db:input-parameters>
+    </db:select>
+    <choice doc:name="Route archived parent result">
+      <when expression="#[isEmpty(vars.parentRows)]">
+        <ee:transform doc:name="Build no archived record response"><ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+{items: []}]]></ee:set-payload></ee:message></ee:transform>
+      </when>
+      <otherwise>
+        <db:select doc:name="Select paged related Tasks" config-ref="sql-archive-config" target="taskRows"
+          transactionalAction="ALWAYS_JOIN">
+          <db:sql>SELECT salesforce_id, object_type, name, created_utc, last_modified_utc, is_soft_deleted, archive_revision,
+COUNT(*) OVER() AS total_count
+FROM dbo.archive_record
+WHERE parent_object_type = :objectType AND parent_salesforce_id = :salesforceId
+  AND object_type = 'Task'
+  AND (:cursorModifiedUtc IS NULL OR last_modified_utc &gt; :cursorModifiedUtc
+       OR (last_modified_utc = :cursorModifiedUtc AND salesforce_id &gt; :cursorId))
+ORDER BY last_modified_utc, salesforce_id
+OFFSET 0 ROWS FETCH NEXT :pageSize ROWS ONLY</db:sql>
+          <db:input-parameters><![CDATA[#[{
+objectType: vars.request.objectType,
+salesforceId: vars.request.salesforceId,
+cursorModifiedUtc: vars.taskCursorRows[0].cursor_date default null,
+cursorId: vars.taskCursorRows[0].cursor_id default null,
+pageSize: vars.request.taskPageSize + 1
+}]]]></db:input-parameters>
+        </db:select>
+        <choice doc:name="Create next opaque Task continuation">
+          <when expression="#[sizeOf(vars.taskRows default []) > vars.request.taskPageSize]">
+            <set-variable doc:name="Create Task cursor token" variableName="nextTaskCursorToken" value="#[uuid()]"/>
+            <db:insert doc:name="Persist opaque Task continuation" config-ref="sql-archive-config"
+              transactionalAction="ALWAYS_JOIN">
+              <db:sql>INSERT INTO dbo.archive_cursor
+(cursor_token,cursor_kind,cursor_date,cursor_id,archive_revision,binding_json,expires_utc)
+VALUES (:cursorToken,'TASK',:cursorDate,:cursorId,:archiveRevision,:bindingJson,DATEADD(MINUTE,15,SYSUTCDATETIME()))</db:sql>
+              <db:input-parameters><![CDATA[#[{
+                cursorToken: vars.nextTaskCursorToken,
+                cursorDate: vars.taskRows[vars.request.taskPageSize - 1].last_modified_utc,
+                cursorId: vars.taskRows[vars.request.taskPageSize - 1].salesforce_id,
+                archiveRevision: vars.archiveSnapshotRows[0].current_revision,
+                bindingJson: vars.cursorBindingJson
+              }]]]></db:input-parameters>
+            </db:insert>
+          </when>
+        </choice>
+        <ee:transform doc:name="Map archived parent and Tasks"><ee:message><ee:set-payload><![CDATA[%dw 2.0
+import * from dw::core::Arrays
+output application/java
+var parent = vars.parentRows[0]
+var taskRows = vars.taskRows default []
+var tasks = taskRows take vars.request.taskPageSize
+var lastTask = tasks[-1] default {}
+var taskTotal = if (isEmpty(taskRows)) 0 else (taskRows[0].total_count as Number)
+---
+{
+  objectType: parent.object_type,
+  id: parent.salesforce_id,
+  name: parent.name,
+  createdDate: parent.created_utc,
+  lastModifiedDate: parent.last_modified_utc,
+  isSoftDeleted: parent.is_soft_deleted,
+  archiveRevision: parent.archive_revision,
+  absenceAttestation: if (parent.absence_attestation_scope == null) null else {
+    scope: parent.absence_attestation_scope,
+    attestedAt: parent.absence_attestation_utc
+  },
+  tasks: tasks map ((task) -> {
+    objectType: task.object_type,
+    id: task.salesforce_id,
+    name: task.name,
+    createdDate: task.created_utc,
+    lastModifiedDate: task.last_modified_utc,
+    isSoftDeleted: task.is_soft_deleted,
+    archiveRevision: task.archive_revision
+  }),
+  continuation: if (sizeOf(taskRows) > vars.request.taskPageSize) {
+    taskCursorToken: vars.nextTaskCursorToken,
+    archiveRevision: vars.archiveSnapshotRows[0].current_revision,
+    hasMore: true
+  } else null,
+  page: {
+    pageSize: vars.request.taskPageSize,
+    total: taskTotal,
+    hasMore: sizeOf(taskRows) > vars.request.taskPageSize
+  },
+  snapshotRevision: vars.archiveSnapshotRows[0].current_revision
+}]]></ee:set-payload></ee:message></ee:transform>
+      </otherwise>
+    </choice>
+    </try>
+    <ee:transform doc:name="Build allowed archive response"><ee:message><ee:set-payload resource="dwl/archive-to-api-response.dwl"/></ee:message></ee:transform>
+  </flow>
+</mule>

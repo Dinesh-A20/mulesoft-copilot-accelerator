@@ -1,0 +1,51 @@
+app:
+  name: salesforce-sql-archive-api
+  env: local
+salesforce:
+  jwt:
+    principal: "${salesforce.jwt.principal}"
+    token-endpoint: "${salesforce.jwt.token-endpoint}"
+    audience-url: "${salesforce.jwt.audience-url}"
+  pageSize: "200"
+  requestTimeoutMs: "30000"
+  maxReconnectAttempts: "3"
+  requestEvent:
+    channel: /event/Archive_Request_Event__e
+    replayOption: FROM_LAST_REPLAY_ID
+    autoReplay: "true"
+    initial-state: stopped
+    apexClass: ArchiveMuleGateway
+    maxPieceChars: "10000"
+  fields:
+    account: "AccountNumber,AccountSource,Active__c,AnnualRevenue,BillingCity,BillingCountry,BillingCountryCode,BillingGeocodeAccuracy,BillingLatitude,BillingLongitude,BillingPostalCode,BillingState,BillingStateCode,BillingStreet,CleanStatus,CreatedById,CreatedDate,CustomerPriority__c,DandbCompanyId,Description,DunsNumber,Fax,Id,Industry,IsDeleted,Jigsaw,JigsawCompanyId,LastActivityDate,LastModifiedById,LastModifiedDate,LastReferencedDate,LastViewedDate,MasterRecordId,NaicsCode,NaicsDesc,Name,NumberOfEmployees,NumberofLocations__c,OperatingHoursId,OwnerId,Ownership,ParentId,Phone,PhotoUrl,Rating,ShippingCity,ShippingCountry,ShippingCountryCode,ShippingGeocodeAccuracy,ShippingLatitude,ShippingLongitude,ShippingPostalCode,ShippingState,ShippingStateCode,ShippingStreet,Sic,SicDesc,Site,SLA__c,SLAExpirationDate__c,SLASerialNumber__c,SystemModstamp,TickerSymbol,Tradestyle,Type,UpsellOpportunity__c,Website,YearStarted"
+    opportunity: "AccountId,Amount,CampaignId,CloseDate,ContactId,CreatedById,CreatedDate,CurrentGenerators__c,DeliveryInstallationStatus__c,Description,ExpectedRevenue,Fiscal,FiscalQuarter,FiscalYear,ForecastCategory,ForecastCategoryName,HasOpenActivity,HasOpportunityLineItem,HasOverdueTask,Id,IsClosed,IsDeleted,IsPrivate,IsWon,LastActivityDate,LastAmountChangedHistoryId,LastCloseDateChangedHistoryId,LastModifiedById,LastModifiedDate,LastReferencedDate,LastStageChangeDate,LastViewedDate,LeadSource,MainCompetitors__c,Name,NextStep,OrderNumber__c,OwnerId,Pricebook2Id,Probability,PushCount,StageName,SystemModstamp,TotalOpportunityQuantity,TrackingNumber__c,Type"
+    task: "AccountId,ActivityDate,CallDisposition,CallDurationInSeconds,CallObject,CallType,CompletedDateTime,CreatedById,CreatedDate,Description,Id,IsArchived,IsClosed,IsDeleted,IsHighPriority,IsRecurrence,IsReminderSet,LastModifiedById,LastModifiedDate,OwnerId,Priority,RecurrenceActivityId,RecurrenceDayOfMonth,RecurrenceDayOfWeekMask,RecurrenceEndDateOnly,RecurrenceInstance,RecurrenceInterval,RecurrenceMonthOfYear,RecurrenceRegeneratedType,RecurrenceStartDateOnly,RecurrenceTimeZoneSidKey,RecurrenceType,ReminderDateTime,Status,Subject,SystemModstamp,TaskSubtype,WhatId,WhoId"
+  retry:
+    delayMs: "2000"
+sql:
+  host: "${sql.host}"
+  port: "${sql.port}"
+  trustServerCertificate: "false"
+  database: "${sql.database}"
+  hostname-in-certificate: "${sql.hostname-in-certificate}"
+  loginTimeoutSeconds: "5"
+  socketTimeoutMs: "3000"
+  queryTimeoutSeconds: "3"
+  pageSize: "25"
+  reconnect:
+    frequencyMs: "2000"
+    maxAttempts: "3"
+archive:
+  pageSize: "200"
+  batchSize: "100"
+  maxTaskPageSize: "100"
+  schedule:
+    time: "02:00:00"
+    timeZone: Asia/Kolkata
+    initial-state: stopped
+  operator:
+    poll:
+      initial-state: stopped
+      frequency: "10000"
+test:
+  allow-task-delete: "false"

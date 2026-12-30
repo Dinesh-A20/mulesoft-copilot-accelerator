@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+ xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce" xmlns:db="http://www.mulesoft.org/schema/mule/db"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd
+ http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd">
+  <flow name="salesforce-task-delete-process" doc:description="FR-15 ERR-06 AC-04 AC-05">
+    <choice doc:name="Permit only previously reconciled Task">
+      <when expression="#[payload.objectType == 'Task' and payload.reconciled == true and p('test.allow-task-delete') == 'false']">
+        <set-payload doc:name="Retain Task when deletion is disabled"
+          value="#[payload ++ {deleted: false, verified: true, retainedByDeleteGuard: true}]"/>
+      </when>
+      <when expression="#[payload.objectType == 'Task' and payload.reconciled == true and p('test.allow-task-delete') == 'true']">
+        <set-variable doc:name="Preserve verified Task archive record" variableName="verifiedTask" value="#[payload]"/>
+        <set-variable doc:name="Build Task deletion identifier list" variableName="verifiedTaskIds"
+          value="#[[vars.verifiedTask.salesforceId]]"/>
+        <salesforce:delete doc:name="Delete verified archived Salesforce Task" config-ref="salesforce-config"
+          readTimeout="${salesforce.requestTimeoutMs}" readTimeoutUnit="MILLISECONDS" target="taskDeleteResults">
+          <salesforce:ids><![CDATA[#[vars.verifiedTaskIds]]]></salesforce:ids>
+        </salesforce:delete>
+        <choice doc:name="Validate per-record Task delete result">
+          <when expression="#[sizeOf(vars.taskDeleteResults default []) != 1 or vars.taskDeleteResults[0].successful != true]">
+            <raise-error doc:name="Reject partial or ambiguous Task deletion" type="ARCHIVE:TASK_DELETE_RESULT_UNVERIFIED"
+              description="The Salesforce delete response did not confirm exactly one successful Task"/>
+          </when>
+        </choice>
+        <salesforce:query doc:name="Verify Salesforce Task absence" config-ref="salesforce-config"
+          readTimeout="${salesforce.requestTimeoutMs}" readTimeoutUnit="MILLISECONDS" target="sourceTaskVerification">
+          <salesforce:salesforce-query><![CDATA[#['SELECT Id FROM Task WHERE Id = \'' ++ vars.verifiedTask.salesforceId ++ '\'']]]></salesforce:salesforce-query>
+        </salesforce:query>
+        <choice doc:name="Classify Task deletion verification">
+          <when expression="#[isEmpty(vars.sourceTaskVerification)]">
+            <db:stored-procedure doc:name="Persist verified Task archive origin marker" config-ref="sql-archive-config">
+              <db:sql>{ call dbo.verify_task_delete(:salesforce_id, :run_id, :parent_object_type, :parent_salesforce_id, :source_absence_verified) }</db:sql>
+              <db:input-parameters><![CDATA[#[{
+                salesforce_id: vars.verifiedTask.salesforceId,
+                run_id: vars.runId,
+                parent_object_type: vars.verifiedTask.parentObjectType,
+                parent_salesforce_id: vars.verifiedTask.parentSalesforceId,
+                source_absence_verified: 1
+              }]]]></db:input-parameters>
+            </db:stored-procedure>
+            <set-payload doc:name="Return verified Task deletion" value="#[{deleted: true, verified: true, salesforceId: vars.verifiedTask.salesforceId}]"/>
+          </when>
+          <otherwise><raise-error doc:name="Reject unverified Task deletion" type="ARCHIVE:TASK_DELETE_UNVERIFIED" description="Salesforce Task still exists or absence is uncertain"/></otherwise>
+        </choice>
+      </when>
+      <otherwise><raise-error doc:name="Reject unsafe or disabled Task deletion" type="ARCHIVE:UNSAFE_TASK_DELETE" description="Task deletion is disabled or the Task was not reconciled"/></otherwise>
+    </choice>
+  </flow>
+</mule>

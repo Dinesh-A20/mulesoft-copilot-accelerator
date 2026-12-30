@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation">
+  <flow name="archive-failed-item-replay-main" doc:description="ERR-05 AC-08">
+    <set-variable doc:name="Capture replay correlation" variableName="replayCorrelationId" value="#[correlationId]"/>
+    <flow-ref doc:name="Replay selected failed item" name="archive-failed-item-replay-process"/>
+  </flow>
+</mule>

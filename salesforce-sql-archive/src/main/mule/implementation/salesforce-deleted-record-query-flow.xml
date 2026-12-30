@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+ xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd">
+  <flow name="salesforce-deleted-record-page-query-process" doc:description="FR-12 FR-13 ERR-07">
+    <choice doc:name="Route initial or incremental deletion coverage">
+      <when expression="#[vars.deletedWindowStart == null]">
+        <set-payload doc:name="Return verified empty initial deletion window"
+          value="#[{deletedRecords: [], latestDateCovered: vars.runStartUtc, initialLoad: true}]"/>
+      </when>
+      <otherwise>
+        <salesforce:get-deleted doc:name="Query Salesforce deleted record identities" config-ref="salesforce-config"
+          objectType="#[vars.objectType]" startDate="#[vars.deletedWindowStart]" endDate="#[vars.runStartUtc]"
+          readTimeout="${salesforce.requestTimeoutMs}" readTimeoutUnit="MILLISECONDS"/>
+      </otherwise>
+    </choice>
+  </flow>
+</mule>

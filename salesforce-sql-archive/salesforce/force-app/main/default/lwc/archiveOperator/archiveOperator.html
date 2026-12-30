@@ -1,0 +1,11 @@
+<template>
+  <lightning-card title="Archive Operations" icon-name="utility:settings">
+    <div class="slds-var-p-around_medium">
+      <lightning-input label="Selected failed item Id" value={failedItemId} onchange={handleItemChange}></lightning-input>
+      <lightning-button label="Run archive" onclick={runArchive} disabled={busy}></lightning-button>
+      <lightning-button label="Replay selected item" onclick={replayItem} disabled={busy} class="slds-var-m-left_small"></lightning-button>
+      <lightning-button label="Refresh status" onclick={refreshStatus} disabled={busy} class="slds-var-m-left_small"></lightning-button>
+      <template if:true={message}><p class="slds-var-m-top_small">{message}</p></template>
+    </div>
+  </lightning-card>
+</template>

@@ -1,0 +1,13 @@
+# Names only. Resolve values from an approved external secret facility.
+salesforce:
+  secure:
+    jwt:
+      private-key-reference: "${salesforce.secure.jwt.private-key-reference}"
+      client-id: "${salesforce.secure.jwt.client-id}"
+      keystore-password: "${salesforce.secure.jwt.keystore-password}"
+      certificate-alias: "${salesforce.secure.jwt.certificate-alias}"
+sql:
+  secure:
+    archive:
+      username: "${sql.secure.archive.username}"
+      password: "${sql.secure.archive.password}"
